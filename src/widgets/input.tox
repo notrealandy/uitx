@@ -1,0 +1,169 @@
+import std:vec
+import @toxlibs::wintx
+import @toxlibs::drwtx
+import style:style
+import types:types
+
+/*
+ * Map a wintx KeyCode to a printable ASCII character (honoring Shift).
+ * Uses explicit string literals so output never depends on char interpolation.
+ */
+pub fun key_to_char(key int64, shift bool) string
+    if key >= KEY_A &&
+          key <= KEY_Z then
+        let letters string = "abcdefghijklmnopqrstuvwxyz"
+        let uppers string = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+        let off int64 = key - KEY_A
+
+        if shift then
+            return uppers[off..off + 1]
+        end
+
+        return letters[off..off + 1]
+    end
+
+    if key >= KEY_0 &&
+          key <= KEY_9 then
+        let digits string = "0123456789"
+        let off int64 = key - KEY_0
+        return digits[off..off + 1]
+    end
+
+    if key == KEY_SPACE then
+        return " "
+    else if key == KEY_MINUS then
+        return "-"
+    else if key == KEY_PERIOD then
+        return "."
+    else if key == KEY_COMMA then
+        return ","
+    else if key == KEY_SLASH then
+        return "/"
+    else if key == KEY_APOSTROPHE then
+        return "'"
+    end
+
+    return ""
+end
+
+/*
+ * Add a single-line editable text input. Focuses on click, accepts typed chars
+ * and Backspace, and returns true when the text value changed this frame.
+ */
+pub fun text_input(
+    mut ui Ui,
+    id string,
+    width float,
+    mut value string,
+    placeholder string
+) bool
+    let changed bool = false
+    let hi int64 = types:find_hit(&ui, id)
+
+    if hi >= 0 then
+        let hs Vec<HitEntry> = ui.hits
+        let he HitEntry = vec:get<HitEntry>(&hs, hi)
+        let inside bool = types:point_in_hit(ui.mouse_x, ui.mouse_y, he)
+
+        if inside then
+            ui.hot_id = id
+
+            if ui.mouse_clicked then
+                ui.focus_id = id
+                ui.sel_all = false
+            end
+        else if ui.mouse_clicked &&
+                  ui.focus_id == id then
+            ui.focus_id = ""
+            ui.sel_all = false
+        end
+    end
+
+    let focused bool = ui.focus_id == id
+    let cur string = value
+
+    if focused &&
+          (ui.clear_input || ui.backspace_count > 0 || ui.key_buf.len > 0) then
+        cur = "|value|"
+
+        if ui.clear_input then
+            cur = ""
+            ui.sel_all = false
+            changed = true
+        end
+
+        if ui.backspace_count > 0 then
+            if ui.sel_all then
+                cur = ""
+                ui.sel_all = false
+                changed = true
+            else
+                let bs int64 = ui.backspace_count
+                while bs > 0 && cur.len > 0 do
+                    cur = cur[0..cur.len - 1]
+                    bs -= 1
+                    changed = true
+                end
+            end
+        end
+
+        if ui.key_buf.len > 0 then
+            if ui.sel_all then
+                cur = "|ui.key_buf|"
+                ui.sel_all = false
+            else
+                cur = cur + ui.key_buf
+            end
+            changed = true
+        end
+
+        if changed then
+            value = cur
+        end
+    end
+
+    let st Style = style:style()
+        :w(width)
+        :h(36.0)
+        :pad_xy(6.0, 0.0)
+        :radius(18.0)
+        :bg(drwtx:color_transparent())
+
+    if focused then
+        st.border_w = 0.0
+    end
+
+    let node UiNode = UiNode(
+        8,
+        false,
+        false,
+        id,
+        -1,
+        -1,
+        -1,
+        -1,
+        st,
+        cur,
+        placeholder,
+        "",
+        13.5,
+        drwtx:color_white(),
+        ui.empty_tex,
+        0.0,
+        0.0,
+        focused,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+    )
+
+    types:push_node(mut ui, node)
+    return changed
+end

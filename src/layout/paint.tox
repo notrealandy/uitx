@@ -1,0 +1,462 @@
+import std:vec
+import @toxlibs::drwtx
+import types:types
+
+/*
+ * Scale a Color's alpha by the inherited subtree opacity factor.
+ */
+fun fade(col Color, op float) Color
+    if op >= 0.999 then
+        return col
+    end
+    return Color(col.r, col.g, col.b, col.a * op)
+end
+
+/*
+ * Truncate text with "..." so it fits cleanly inside max_w logical pixels.
+ * Results are memoized in ui.ell_cache and candidate widths are measured via
+ * drwtx:measure_text so zero GPU textures or strings are leaked per frame.
+ */
+fun fit_ellipsis(mut ui Ui, &r Renderer, text_str string, size float, max_w float) string
+    let ec Vec<EllipsisEntry> = ui.ell_cache
+    for i in 0..ec.len do
+        let e EllipsisEntry = vec:get<EllipsisEntry>(&ec, i)
+        if e.font_size == size &&
+              e.max_w == max_w &&
+              e.text == text_str then
+            return e.result
+        end
+    end
+
+    let tw float = 0.0
+    let th float = 0.0
+    drwtx:measure_text(text_str, size, r.default_font, mut tw, mut th)
+
+    let out string = text_str
+    if tw > max_w then
+        out = "..."
+        let n int64 = text_str.len
+        while n > 1 do
+            n -= 1
+            let cand string = text_str[0..n] + "..."
+            drwtx:measure_text(cand, size, r.default_font, mut tw, mut th)
+            if tw <= max_w then
+                out = cand
+                break
+            end
+        end
+    end
+
+    vec:push<EllipsisEntry>(mut ec, EllipsisEntry(text_str.copy(), size, max_w, out.copy()))
+    ui.ell_cache = ec
+    return out
+end
+
+/*
+ * Emit optional per-side hairline borders (top / right / bottom / left).
+ */
+fun paint_side_borders(mut r Renderer, box Rect, st Style, op float)
+    if st.border_t_w > 0.0 then
+        r:fill_rect(Rect(box.x, box.y, box.w, st.border_t_w), fade(st.border_t_col, op))
+    end
+    if st.border_b_w > 0.0 then
+        r:fill_rect(
+            Rect(box.x, box.y + box.h - st.border_b_w, box.w, st.border_b_w),
+            fade(st.border_b_col, op)
+        )
+    end
+    if st.border_l_w > 0.0 then
+        r:fill_rect(Rect(box.x, box.y, st.border_l_w, box.h), fade(st.border_l_col, op))
+    end
+    if st.border_r_w > 0.0 then
+        r:fill_rect(
+            Rect(box.x + box.w - st.border_r_w, box.y, st.border_r_w, box.h),
+            fade(st.border_r_col, op)
+        )
+    end
+end
+
+/*
+ * Pass 3: emit drwtx draw calls and record HitEntry boxes for next frame.
+ */
+pub fun paint_node(
+    mut ui Ui,
+    mut r Renderer,
+    idx int64,
+    clip_x float,
+    clip_y float,
+    clip_w float,
+    clip_h float,
+    parent_op float
+)
+    let ns Vec<UiNode> = ui.nodes
+    let node UiNode = vec:get<UiNode>(&ns, idx)
+    let box Rect = Rect(node.x, node.y, node.w, node.h)
+    let op float = parent_op * node.st.opacity
+
+    /* Record hit region for interactive widgets and keyed containers */
+    if node.id.len > 0 &&
+          (node.kind == 0 ||
+            node.kind == 4 ||
+            node.kind == 5 ||
+            node.kind == 6 ||
+            node.kind == 8) then
+        let hs Vec<HitEntry> = ui.hits
+        vec:push<HitEntry>(
+            mut hs,
+            HitEntry(
+                node.id,
+                node.x,
+                node.y,
+                node.w,
+                node.h,
+                clip_x,
+                clip_y,
+                clip_w,
+                clip_h
+            )
+        )
+        ui.hits = hs
+    end
+
+    if node.kind == 0 then
+        if node.st.shadow_blur > 0.0 then
+            r:shadow_box(
+                Rect(box.x, box.y + 6.0, box.w, box.h),
+                node.st.radius,
+                node.st.shadow_blur,
+                fade(node.st.shadow_col, op)
+            )
+        end
+
+        let hov_box bool = node.id.len > 0 && ui.hot_id == node.id
+        let act_box bool = hov_box && ui.mouse_down
+        let bcol Color = node.st.border_col
+        if hov_box &&
+              node.st.has_border_hover then
+            bcol = node.st.border_hover_col
+        end
+
+        if act_box &&
+              node.st.has_bg_active then
+            r:panel(box, node.st.radius, fade(node.st.bg_active, op), node.st.border_w, fade(bcol, op))
+        else if hov_box &&
+                  node.st.has_bg_hover then
+            r:panel(box, node.st.radius, fade(node.st.bg_hover, op), node.st.border_w, fade(bcol, op))
+        else if node.st.has_grad then
+            r:grad_box(
+                box,
+                node.st.radius,
+                fade(node.st.grad_a, op),
+                fade(node.st.grad_b, op),
+                node.st.grad_dx,
+                node.st.grad_dy
+            )
+            if node.st.border_w > 0.0 then
+                r:panel(
+                    box,
+                    node.st.radius,
+                    drwtx:color_transparent(),
+                    node.st.border_w,
+                    fade(bcol, op)
+                )
+            end
+        else if node.st.has_bg ||
+                  node.st.border_w > 0.0 then
+            r:panel(box, node.st.radius, fade(node.st.bg, op), node.st.border_w, fade(bcol, op))
+        end
+
+        paint_side_borders(mut r, box, node.st, op)
+
+        let ncx float = clip_x
+        let ncy float = clip_y
+        let ncw float = clip_w
+        let nch float = clip_h
+        let do_clip bool = node.is_scroll || node.st.clip
+
+        if do_clip then
+            r:push_rounded_clip(node.x, node.y, node.w, node.h, node.st.radius)
+            ncx = node.x
+            ncy = node.y
+            ncw = node.w
+            nch = node.h
+        end
+
+        let ch int64 = node.first_child
+        while ch >= 0 do
+            paint_node(mut ui, mut r, ch, ncx, ncy, ncw, nch, op)
+            ns = ui.nodes
+            let cn UiNode = vec:get<UiNode>(&ns, ch)
+            ch = cn.next_sibling
+        end
+
+        if do_clip then
+            r:pop_clip()
+        end
+
+        if node.is_scroll then
+            let sb_w float = node.st.scrollbar_w
+            if sb_w <= 0.0 then
+                sb_w = 4.0
+            end
+
+            let hov_sc bool = ui.mouse_x >= node.x &&
+                              ui.mouse_x <= node.x + node.w &&
+                              ui.mouse_y >= node.y &&
+                              ui.mouse_y <= node.y + node.h
+
+            let sb_col Color = drwtx:color_rgba(255, 255, 255, 0.14 * op)
+            if hov_sc then
+                sb_col = drwtx:color_rgba(255, 255, 255, 0.34 * op)
+            end
+            if node.st.has_scrollbar_col then
+                sb_col = fade(node.st.scrollbar_col, op)
+            end
+
+            if node.st.scroll_y &&
+                  node.content_h > node.h + 2.0 then
+                let ratio float = node.h / node.content_h
+                let thumb_h float = node.h * ratio
+                if thumb_h < 32.0 then
+                    thumb_h = 32.0
+                else if thumb_h > node.h * 0.50 then
+                    thumb_h = node.h * 0.50
+                end
+
+                let max_off float = node.content_h - node.h
+                let t float = node.scroll_y / max_off
+                let thumb_y float = node.y + 8.0 + t * (node.h - thumb_h - 16.0)
+
+                r:fill_round_rect(
+                    Rect(node.x + node.w - sb_w - 1.0, thumb_y, sb_w, thumb_h),
+                    sb_w * 0.5,
+                    sb_col
+                )
+            end
+
+            if node.st.scroll_x &&
+                  node.content_w > node.w + 2.0 then
+                let rx float = node.w / node.content_w
+                let thumb_w float = node.w * rx
+                if thumb_w < 32.0 then
+                    thumb_w = 32.0
+                else if thumb_w > node.w * 0.50 then
+                    thumb_w = node.w * 0.50
+                end
+
+                let max_x float = node.content_w - node.w
+                let tx float = node.scroll_x / max_x
+                let thumb_x float = node.x + 8.0 + tx * (node.w - thumb_w - 16.0)
+
+                r:fill_round_rect(
+                    Rect(thumb_x, node.y + node.h - sb_w - 1.0, thumb_w, sb_w),
+                    sb_w * 0.5,
+                    sb_col
+                )
+            end
+        end
+    else if node.kind == 1 then
+        let c Color = fade(node.col, op)
+        if node.value2 > 0.0 then
+            let clipped string = fit_ellipsis(mut ui, &r, node.label, node.font_size, node.value2)
+            r:text(clipped, node.x, node.y, node.font_size, c)
+        else if node.font_name.len > 0 then
+            r:draw_text(
+                node.label,
+                node.x,
+                node.y,
+                node.font_size,
+                node.font_name,
+                c.r,
+                c.g,
+                c.b,
+                c.a
+            )
+        else
+            r:text(node.label, node.x, node.y, node.font_size, c)
+        end
+    else if node.kind == 10 then
+        let c Color = fade(node.col, op)
+        r:draw_text_wrapped(
+            node.label,
+            node.x,
+            node.y,
+            node.value2,
+            node.value,
+            node.font_size,
+            r.default_font,
+            c.r,
+            c.g,
+            c.b,
+            c.a
+        )
+    else if node.kind == 2 then
+        let rad float = node.font_size
+        r:fill_circle(node.x + rad, node.y + rad, rad, fade(node.col, op))
+    else if node.kind == 3 then
+        r:panel(box, node.st.radius, fade(node.st.bg, op), node.st.border_w, fade(node.st.border_col, op))
+
+        if node.value > 0.01 then
+            let inset float = 3.0
+            let fw float = (node.w - inset * 2.0) * node.value
+            let fh float = node.h - inset * 2.0
+
+            r:fill_round_rect(
+                Rect(node.x + inset, node.y + inset, fw, fh),
+                fh * 0.5,
+                fade(node.col, op)
+            )
+        end
+    else if node.kind == 4 then
+        let hov bool = ui.hot_id == node.id
+        let act bool = hov && ui.mouse_down
+        let bcol Color = node.st.border_col
+        if hov &&
+              node.st.has_border_hover then
+            bcol = node.st.border_hover_col
+        end
+
+        if act &&
+              node.st.has_bg_active then
+            r:panel(box, node.st.radius, fade(node.st.bg_active, op), node.st.border_w, fade(bcol, op))
+        else if hov &&
+                  node.st.has_bg_hover then
+            r:panel(box, node.st.radius, fade(node.st.bg_hover, op), node.st.border_w, fade(bcol, op))
+        else if node.st.has_grad then
+            r:grad_box(
+                box,
+                node.st.radius,
+                fade(node.st.grad_a, op),
+                fade(node.st.grad_b, op),
+                node.st.grad_dx,
+                node.st.grad_dy
+            )
+            if node.st.border_w > 0.0 then
+                r:panel(
+                    box,
+                    node.st.radius,
+                    drwtx:color_transparent(),
+                    node.st.border_w,
+                    fade(bcol, op)
+                )
+            end
+        else
+            r:panel(box, node.st.radius, fade(node.st.bg, op), node.st.border_w, fade(bcol, op))
+        end
+
+        r:text_centered(
+            node.label,
+            node.x + node.w * 0.5,
+            node.y + node.h * 0.5,
+            node.font_size,
+            fade(node.col, op)
+        )
+    else if node.kind == 5 then
+        let bsize float = 20.0
+        let by float = node.y + (node.h - bsize) * 0.5
+        let cbox Rect = Rect(node.x, by, bsize, bsize)
+
+        if node.checked then
+            r:panel(cbox, 6.0, fade(drwtx:hex("#5EC244"), op), 1.5, fade(drwtx:hexa("#C7F5A8", 0.75), op))
+            r:fill_circle(node.x + 10.0, by + 10.0, 4.5, fade(drwtx:color_white(), op))
+        else
+            r:panel(
+                cbox,
+                6.0,
+                drwtx:color_rgba(0, 0, 0, 0.45 * op),
+                1.5,
+                drwtx:color_rgba(255, 255, 255, 0.28 * op)
+            )
+        end
+
+        r:text(node.label, node.x + bsize + 10.0, by + 2.0, node.font_size, fade(node.col, op))
+    else if node.kind == 6 then
+        let track_h float = 4.0
+        let ty float = node.y + (node.h - track_h) * 0.5
+        let track Rect = Rect(node.x, ty, node.w, track_h)
+
+        r:fill_round_rect(track, 2.0, drwtx:color_rgba(255, 255, 255, 0.22 * op))
+
+        let fw float = node.w * node.value
+        if fw > 2.0 then
+            r:fill_round_rect(Rect(node.x, ty, fw, track_h), 2.0, fade(node.col, op))
+        end
+
+        r:stroke_circle(
+            node.x + fw,
+            node.y + node.h * 0.5,
+            6.5,
+            fade(drwtx:color_white(), op),
+            1.5,
+            drwtx:color_rgba(0, 0, 0, 0.35 * op)
+        )
+    else if node.kind == 7 then
+        if node.tex.width > 0 &&
+              node.tex.height > 0 then
+            r:draw_texture(
+                &node.tex,
+                node.x,
+                node.y,
+                node.w,
+                node.h,
+                node.st.radius,
+                1.0,
+                1.0,
+                1.0,
+                op
+            )
+        else
+            r:fill_round_rect(box, node.st.radius, drwtx:color_rgba(255, 255, 255, 0.08 * op))
+        end
+    else if node.kind == 8 then
+        r:panel(box, node.st.radius, fade(node.st.bg, op), node.st.border_w, fade(node.st.border_col, op))
+
+        let tx float = node.x + node.st.pad_l
+        let max_tw float = node.w - node.st.pad_l - node.st.pad_r - 6.0
+        let ty float = node.y + (node.h - node.font_size) * 0.5 - 2.0
+
+        r:push_clip(node.x + node.st.pad_l, node.y, max_tw + 4.0, node.h)
+
+        if node.label.len == 0 then
+            r:text(
+                node.placeholder,
+                tx,
+                ty,
+                node.font_size,
+                drwtx:color_rgba(255, 255, 255, 0.45 * op)
+            )
+        else
+            if node.checked &&
+                  ui.sel_all then
+                let sw float = 0.0
+                let sh float = 0.0
+                r:text_size(node.label, node.font_size, mut sw, mut sh)
+                r:fill_round_rect(
+                    Rect(tx - 2.0, node.y + 8.0, sw + 4.0, node.h - 16.0),
+                    4.0,
+                    drwtx:color_rgba(62, 134, 245, 0.45 * op)
+                )
+            end
+
+            r:text(node.label, tx, ty, node.font_size, fade(node.col, op))
+        end
+
+        /* Blinking text cursor while focused */
+        if node.checked &&
+              ((ui.frame_tick / 28) % 2 == 0) then
+            let cw float = 0.0
+            let ch float = 0.0
+            if node.label.len > 0 then
+                r:text_size(node.label, node.font_size, mut cw, mut ch)
+            end
+
+            r:fill_round_rect(
+                Rect(tx + cw + 2.0, node.y + 10.0, 1.8, node.h - 20.0),
+                1.0,
+                fade(drwtx:color_white(), op)
+            )
+        end
+
+        r:pop_clip()
+    end
+end

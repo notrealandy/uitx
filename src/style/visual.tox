@@ -1,0 +1,135 @@
+import @toxlibs::drwtx
+import style:style
+
+/*
+ * Visual appearance setters for Style: fills, gradients, borders, shadows,
+ * clipping, and opacity.
+ */
+pub fun radius(s Style, val float) Style
+    s.radius = val
+    return s
+end
+
+pub fun opacity(s Style, alpha float) Style
+    let a float = alpha
+    if a < 0.0 then
+        a = 0.0
+    else if a > 1.0 then
+        a = 1.0
+    end
+    s.opacity = a
+    return s
+end
+
+pub fun clip(s Style) Style
+    s.clip = true
+    return s
+end
+
+pub fun overflow_x(s Style) Style
+    s.scroll_x = true
+    s.clip = true
+    return s
+end
+
+pub fun overflow_y(s Style) Style
+    s.scroll_y = true
+    s.clip = true
+    return s
+end
+
+pub fun overflow_auto(s Style) Style
+    s.scroll_x = true
+    s.scroll_y = true
+    s.clip = true
+    return s
+end
+
+pub fun scrollbar_width(s Style, val float) Style
+    s.scrollbar_w = val
+    return s
+end
+
+pub fun scrollbar_color(s Style, col Color) Style
+    s.scrollbar_col = col
+    s.has_scrollbar_col = true
+    return s
+end
+
+pub fun bg(s Style, col Color) Style
+    s.bg = col
+    s.has_bg = true
+    return s
+end
+
+pub fun bg_hover(s Style, col Color) Style
+    s.bg_hover = col
+    s.has_bg_hover = true
+    return s
+end
+
+pub fun bg_active(s Style, col Color) Style
+    s.bg_active = col
+    s.has_bg_active = true
+    return s
+end
+
+pub fun grad(s Style, c1 Color, c2 Color) Style
+    s.grad_a = c1
+    s.grad_b = c2
+    s.grad_dx = 0.0
+    s.grad_dy = 1.0
+    s.has_grad = true
+    return s
+end
+
+pub fun grad_dir(s Style, c1 Color, c2 Color, dx float, dy float) Style
+    s.grad_a = c1
+    s.grad_b = c2
+    s.grad_dx = dx
+    s.grad_dy = dy
+    s.has_grad = true
+    return s
+end
+
+pub fun border(s Style, width float, col Color) Style
+    s.border_w = width
+    s.border_col = col
+    return s
+end
+
+pub fun border_hover(s Style, col Color) Style
+    s.border_hover_col = col
+    s.has_border_hover = true
+    return s
+end
+
+pub fun border_t(s Style, width float, col Color) Style
+    s.border_t_w = width
+    s.border_t_col = col
+    return s
+end
+
+pub fun border_r(s Style, width float, col Color) Style
+    s.border_r_w = width
+    s.border_r_col = col
+    return s
+end
+
+pub fun border_b(s Style, width float, col Color) Style
+    s.border_b_w = width
+    s.border_b_col = col
+    return s
+end
+
+pub fun border_l(s Style, width float, col Color) Style
+    s.border_l_w = width
+    s.border_l_col = col
+    return s
+end
+
+pub fun box_shadow(s Style, blur float, col Color) Style
+    s.shadow_blur = blur
+    s.shadow_col = col
+    return s
+end

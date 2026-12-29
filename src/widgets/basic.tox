@@ -1,0 +1,374 @@
+import std:vec
+import @toxlibs::drwtx
+import style:style
+import style:layout
+import style:visual
+import types:types
+
+/*
+ * Add a text label leaf node using the renderer's default font.
+ */
+pub fun label(mut ui Ui, text_str string, size float, col Color)
+    let node UiNode = UiNode(
+        1,
+        false,
+        false,
+        "",
+        -1,
+        -1,
+        -1,
+        -1,
+        style:style(),
+        text_str,
+        "",
+        "",
+        size,
+        col,
+        ui.empty_tex,
+        0.0,
+        0.0,
+        false,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+    )
+
+    types:push_node(mut ui, node)
+end
+
+/*
+ * Add a text label rendered with a specific CoreText font name (e.g.
+ * "HelveticaNeue-Bold", "Menlo-Regular", or a font loaded via drwtx:load_font).
+ */
+pub fun label_font(
+    mut ui Ui,
+    text_str string,
+    size float,
+    font_name string,
+    col Color
+)
+    let node UiNode = UiNode(
+        1,
+        false,
+        false,
+        "",
+        -1,
+        -1,
+        -1,
+        -1,
+        style:style(),
+        text_str,
+        "",
+        font_name,
+        size,
+        col,
+        ui.empty_tex,
+        0.0,
+        0.0,
+        false,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+    )
+
+    types:push_node(mut ui, node)
+end
+
+/*
+ * Add a single-line text label truncated with "..." when wider than max_w.
+ */
+pub fun label_ellipsis(mut ui Ui, text_str string, size float, col Color, max_w float)
+    let node UiNode = UiNode(
+        1,
+        false,
+        false,
+        "",
+        -1,
+        -1,
+        -1,
+        -1,
+        style:style(),
+        text_str,
+        "",
+        "",
+        size,
+        col,
+        ui.empty_tex,
+        0.0,
+        max_w,
+        false,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+    )
+
+    types:push_node(mut ui, node)
+end
+
+/*
+ * Add a multi-line word-wrapped text label (uses drwtx's cached wrap engine).
+ */
+pub fun label_wrapped(mut ui Ui, text_str string, size float, max_w float, col Color)
+    let node UiNode = UiNode(
+        10,
+        false,
+        false,
+        "",
+        -1,
+        -1,
+        -1,
+        -1,
+        style:style(),
+        text_str,
+        "",
+        "",
+        size,
+        col,
+        ui.empty_tex,
+        2.0,
+        max_w,
+        false,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+    )
+
+    types:push_node(mut ui, node)
+end
+
+/*
+ * Add a filled circular dot leaf node (e.g. resource color swatch).
+ */
+pub fun dot(mut ui Ui, radius float, col Color)
+    let st Style = style:style()
+    st.w = radius * 2.0
+    st.h = radius * 2.0
+
+    let node UiNode = UiNode(
+        2,
+        false,
+        false,
+        "",
+        -1,
+        -1,
+        -1,
+        -1,
+        st,
+        "",
+        "",
+        "",
+        radius,
+        col,
+        ui.empty_tex,
+        0.0,
+        0.0,
+        false,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+    )
+
+    types:push_node(mut ui, node)
+end
+
+/*
+ * Add a horizontal progress bar. frac is clamped to 0.0..1.0.
+ */
+pub fun bar(mut ui Ui, width float, height float, frac float, fill Color)
+    let f float = frac
+
+    if f < 0.0 then
+        f = 0.0
+    else if f > 1.0 then
+        f = 1.0
+    end
+
+    let st Style = style:style()
+    st.w = width
+    st.h = height
+    st.radius = height * 0.5
+    st.bg = drwtx:color_rgba(0, 0, 0, 0.50)
+    st.has_bg = true
+    st.border_w = 1.0
+    st.border_col = drwtx:color_rgba(255, 255, 255, 0.16)
+
+    let node UiNode = UiNode(
+        3,
+        false,
+        false,
+        "",
+        -1,
+        -1,
+        -1,
+        -1,
+        st,
+        "",
+        "",
+        "",
+        0.0,
+        fill,
+        ui.empty_tex,
+        f,
+        0.0,
+        false,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+    )
+
+    types:push_node(mut ui, node)
+end
+
+/*
+ * Add a GPU texture image leaf node with optional rounded corners.
+ */
+pub fun image(mut ui Ui, &tex Texture, width float, height float, radius float)
+    let st Style = style:style()
+    st.w = width
+    st.h = height
+    st.radius = radius
+
+    let node UiNode = UiNode(
+        7,
+        false,
+        false,
+        "",
+        -1,
+        -1,
+        -1,
+        -1,
+        st,
+        "",
+        "",
+        "",
+        0.0,
+        drwtx:color_white(),
+        tex,
+        0.0,
+        0.0,
+        false,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+    )
+
+    types:push_node(mut ui, node)
+end
+
+/*
+ * Add a flexible empty spacer that expands to fill remaining space in a row/col.
+ */
+pub fun spacer(mut ui Ui, weight float)
+    let st Style = style:style():grow(weight)
+
+    let node UiNode = UiNode(
+        9,
+        false,
+        false,
+        "",
+        -1,
+        -1,
+        -1,
+        -1,
+        st,
+        "",
+        "",
+        "",
+        0.0,
+        drwtx:color_transparent(),
+        ui.empty_tex,
+        0.0,
+        0.0,
+        false,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+    )
+
+    types:push_node(mut ui, node)
+end
+
+/*
+ * HTML-style typography & divider shorthands.
+ */
+pub fun h1(mut ui Ui, text_str string, col Color)
+    label(mut ui, text_str, 32.0, col)
+end
+
+pub fun h2(mut ui Ui, text_str string, col Color)
+    label(mut ui, text_str, 22.0, col)
+end
+
+pub fun h3(mut ui Ui, text_str string, col Color)
+    label(mut ui, text_str, 17.0, col)
+end
+
+pub fun p(mut ui Ui, text_str string, max_w float, col Color)
+    label_wrapped(mut ui, text_str, 14.0, max_w, col)
+end
+
+pub fun hr(mut ui Ui, col Color)
+    let st Style = style:style():h(1.0):grow(1.0):bg(col)
+    types:open_container(mut ui, true, st)
+    let sk Vec<int64> = ui.stack
+    if sk.len > 0 then
+        sk.len = sk.len - 1
+        ui.stack = sk
+    end
+end

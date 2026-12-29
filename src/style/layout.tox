@@ -1,0 +1,175 @@
+import style:style
+
+/*
+ * Sizing, spacing, flex alignment, and positioning setters for Style.
+ */
+pub fun w(s Style, val float) Style
+    s.w = val
+    return s
+end
+
+pub fun h(s Style, val float) Style
+    s.h = val
+    return s
+end
+
+pub fun min_w(s Style, val float) Style
+    s.min_w = val
+    return s
+end
+
+pub fun max_w(s Style, val float) Style
+    s.max_w = val
+    return s
+end
+
+pub fun min_h(s Style, val float) Style
+    s.min_h = val
+    return s
+end
+
+pub fun max_h(s Style, val float) Style
+    s.max_h = val
+    return s
+end
+
+pub fun pad(s Style, val float) Style
+    s.pad_t = val
+    s.pad_r = val
+    s.pad_b = val
+    s.pad_l = val
+    return s
+end
+
+pub fun pad_xy(s Style, px float, py float) Style
+    s.pad_t = py
+    s.pad_b = py
+    s.pad_l = px
+    s.pad_r = px
+    return s
+end
+
+pub fun pad_trbl(s Style, top float, right float, bottom float, left float) Style
+    s.pad_t = top
+    s.pad_r = right
+    s.pad_b = bottom
+    s.pad_l = left
+    return s
+end
+
+pub fun margin(s Style, val float) Style
+    s.mar_t = val
+    s.mar_r = val
+    s.mar_b = val
+    s.mar_l = val
+    return s
+end
+
+pub fun margin_xy(s Style, mx float, my float) Style
+    s.mar_t = my
+    s.mar_b = my
+    s.mar_l = mx
+    s.mar_r = mx
+    return s
+end
+
+pub fun margin_trbl(s Style, top float, right float, bottom float, left float) Style
+    s.mar_t = top
+    s.mar_r = right
+    s.mar_b = bottom
+    s.mar_l = left
+    return s
+end
+
+pub fun gap(s Style, val float) Style
+    s.gap = val
+    return s
+end
+
+pub fun grow(s Style, weight float) Style
+    s.grow = weight
+    return s
+end
+
+pub fun align_start(s Style) Style
+    s.align_x = 0
+    return s
+end
+
+pub fun align_center(s Style) Style
+    s.align_x = 1
+    return s
+end
+
+pub fun align_end(s Style) Style
+    s.align_x = 2
+    return s
+end
+
+pub fun align_stretch(s Style) Style
+    s.align_x = 3
+    return s
+end
+
+pub fun justify_start(s Style) Style
+    s.justify = 0
+    return s
+end
+
+pub fun justify_center(s Style) Style
+    s.justify = 1
+    return s
+end
+
+pub fun justify_between(s Style) Style
+    s.justify = 2
+    return s
+end
+
+pub fun justify_end(s Style) Style
+    s.justify = 3
+    return s
+end
+
+pub fun justify_around(s Style) Style
+    s.justify = 4
+    return s
+end
+
+pub fun justify_evenly(s Style) Style
+    s.justify = 5
+    return s
+end
+
+pub fun middle(s Style) Style
+    s.align_x = 1
+    s.justify = 1
+    return s
+end
+
+pub fun absolute(s Style, ax float, ay float) Style
+    s.is_abs = true
+    s.abs_x = ax
+    s.abs_y = ay
+    return s
+end
+
+pub fun flex_row(s Style) Style
+    s.is_row = true
+    return s
+end
+
+pub fun flex_col(s Style) Style
+    s.is_row = false
+    return s
+end
+
+pub fun flex_wrap(s Style) Style
+    s.wrap = true
+    return s
+end
+
+pub fun key(s Style, id string) Style
+    s.id = id
+    return s
+end

@@ -1,0 +1,247 @@
+import std:vec
+import @toxlibs::drwtx
+import style:style
+import types:types
+
+/*
+ * Add a clickable button with a custom Style. Returns true on the click frame.
+ */
+pub fun button_styled(mut ui Ui, id string, label_str string, st Style) bool
+    let clicked bool = false
+    let hi int64 = types:find_hit(&ui, id)
+
+    if hi >= 0 then
+        let hs Vec<HitEntry> = ui.hits
+        let he HitEntry = vec:get<HitEntry>(&hs, hi)
+
+        if types:point_in_hit(ui.mouse_x, ui.mouse_y, he) then
+            ui.hot_id = id
+
+            if ui.mouse_clicked then
+                clicked = true
+            end
+        end
+    end
+
+    let node UiNode = UiNode(
+        4,
+        false,
+        false,
+        id,
+        -1,
+        -1,
+        -1,
+        -1,
+        st,
+        label_str,
+        "",
+        "",
+        14.5,
+        drwtx:color_white(),
+        ui.empty_tex,
+        0.0,
+        0.0,
+        false,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+    )
+
+    types:push_node(mut ui, node)
+    return clicked
+end
+
+pub fun button(mut ui Ui, id string, label_str string) bool
+    let st Style = style:style()
+        :h(42.0)
+        :pad_xy(18.0, 0.0)
+        :radius(12.0)
+        :bg(drwtx:hexa("#242933", 0.90))
+        :bg_hover(drwtx:hexa("#3D4757", 0.96))
+        :border(1.2, drwtx:color_rgba(255, 255, 255, 0.18))
+        :grow(1.0)
+
+    return button_styled(mut ui, id, label_str, st)
+end
+
+pub fun button_primary(mut ui Ui, id string, label_str string) bool
+    let st Style = style:style()
+        :h(44.0)
+        :pad_xy(20.0, 0.0)
+        :radius(12.0)
+        :grad(drwtx:hexa("#5EC244", 0.98), drwtx:hexa("#39852E", 0.98))
+        :bg_hover(drwtx:hex("#6BCC4C"))
+        :border(1.5, drwtx:hexa("#C7F5A8", 0.65))
+        :grow(1.0)
+
+    return button_styled(mut ui, id, label_str, st)
+end
+
+pub fun button_danger(mut ui Ui, id string, label_str string) bool
+    let st Style = style:style()
+        :h(42.0)
+        :pad_xy(18.0, 0.0)
+        :radius(12.0)
+        :bg(drwtx:hexa("#282630", 0.90))
+        :bg_hover(drwtx:hexa("#9E2E38", 0.95))
+        :border(1.2, drwtx:color_rgba(255, 255, 255, 0.18))
+        :grow(1.0)
+
+    return button_styled(mut ui, id, label_str, st)
+end
+
+/*
+ * Add a toggleable checkbox row. Returns true when toggled this frame.
+ */
+pub fun checkbox(mut ui Ui, id string, label_str string, mut checked bool) bool
+    let toggled bool = false
+    let hi int64 = types:find_hit(&ui, id)
+
+    if hi >= 0 then
+        let hs Vec<HitEntry> = ui.hits
+        let he HitEntry = vec:get<HitEntry>(&hs, hi)
+
+        if types:point_in_hit(ui.mouse_x, ui.mouse_y, he) then
+            ui.hot_id = id
+
+            if ui.mouse_clicked then
+                checked = !checked
+                toggled = true
+            end
+        end
+    end
+
+    let st Style = style:style()
+    st.h = 28.0
+
+    let node UiNode = UiNode(
+        5,
+        false,
+        false,
+        id,
+        -1,
+        -1,
+        -1,
+        -1,
+        st,
+        label_str,
+        "",
+        "",
+        14.0,
+        drwtx:color_white(),
+        ui.empty_tex,
+        0.0,
+        0.0,
+        checked,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+    )
+
+    types:push_node(mut ui, node)
+    return toggled
+end
+
+/*
+ * Add a horizontal draggable slider. Returns true when the value changes.
+ */
+pub fun slider(
+    mut ui Ui,
+    id string,
+    width float,
+    mut val float,
+    min_v float,
+    max_v float
+) bool
+    let changed bool = false
+    let hi int64 = types:find_hit(&ui, id)
+
+    if hi >= 0 then
+        let hs Vec<HitEntry> = ui.hits
+        let he HitEntry = vec:get<HitEntry>(&hs, hi)
+
+        if types:point_in_hit(ui.mouse_x, ui.mouse_y, he) then
+            ui.hot_id = id
+
+            if ui.mouse_clicked then
+                ui.active_id = id
+            end
+        end
+
+        if ui.mouse_down &&
+              ui.active_id == id &&
+              he.w > 0.0 then
+            let t float = (ui.mouse_x - he.x) / he.w
+
+            if t < 0.0 then
+                t = 0.0
+            else if t > 1.0 then
+                t = 1.0
+            end
+
+            let next_v float = min_v + t * (max_v - min_v)
+
+            if next_v != val then
+                val = next_v
+                changed = true
+            end
+        end
+    end
+
+    let frac float = 0.0
+    if max_v > min_v then
+        frac = (val - min_v) / (max_v - min_v)
+    end
+
+    let st Style = style:style()
+    st.w = width
+    st.h = 24.0
+
+    let node UiNode = UiNode(
+        6,
+        false,
+        false,
+        id,
+        -1,
+        -1,
+        -1,
+        -1,
+        st,
+        "",
+        "",
+        "",
+        0.0,
+        drwtx:hex("#5EC244"),
+        ui.empty_tex,
+        frac,
+        0.0,
+        false,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+    )
+
+    types:push_node(mut ui, node)
+    return changed
+end

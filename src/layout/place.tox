@@ -1,0 +1,297 @@
+import std:vec
+import types:types
+
+/*
+ * Pass 2: top-down flexbox positioning with full align/justify, margins,
+ * row wrapping, and smooth scroll bounds.
+ */
+pub fun layout_node(mut ui Ui, idx int64, x float, y float, w float, h float)
+    let ns Vec<UiNode> = ui.nodes
+    let node UiNode = vec:get<UiNode>(&ns, idx)
+
+    node.x = x
+    node.y = y
+    node.w = w
+    node.h = h
+    vec:set<UiNode>(mut ns, idx, node)
+    ui.nodes = ns
+
+    if node.kind != 0 then
+        return
+    end
+
+    let inner_x float = x + node.st.pad_l
+    let inner_y float = y + node.st.pad_t
+    let inner_w float = w - node.st.pad_l - node.st.pad_r
+    let inner_h float = h - node.st.pad_t - node.st.pad_b
+
+    /* Scroll containers update persisted X and Y eased offset bounds */
+    let scroll_off_x float = 0.0
+    let scroll_off float = 0.0
+
+    if node.is_scroll then
+        let si int64 = types:get_scroll_idx(mut ui, node.id)
+        let sc Vec<ScrollEntry> = ui.scrolls
+        let se ScrollEntry = vec:get<ScrollEntry>(&sc, si)
+        let hov_sc bool = ui.mouse_x >= x &&
+                          ui.mouse_x <= x + w &&
+                          ui.mouse_y >= y &&
+                          ui.mouse_y <= y + h
+
+        if node.st.scroll_y then
+            let max_off float = node.content_h - h
+            if max_off < 0.0 then
+                max_off = 0.0
+            end
+
+            se.max_offset = max_off
+
+            if hov_sc &&
+                  ui.scroll_dy != 0.0 then
+                se.target_offset = se.target_offset - ui.scroll_dy * 1.4
+            end
+
+            if se.target_offset < 0.0 then
+                se.target_offset = 0.0
+            else if se.target_offset > max_off then
+                se.target_offset = max_off
+            end
+
+            let diff float = se.target_offset - se.offset
+            if diff > -0.4 &&
+                  diff < 0.4 then
+                se.offset = se.target_offset
+            else
+                se.offset = se.offset + diff * 0.30
+            end
+
+            scroll_off = se.offset
+        end
+
+        if node.st.scroll_x then
+            let max_x float = node.content_w - w
+            if max_x < 0.0 then
+                max_x = 0.0
+            end
+
+            se.max_x = max_x
+
+            if hov_sc &&
+                  ui.scroll_dx != 0.0 then
+                se.target_x = se.target_x - ui.scroll_dx * 1.4
+            end
+
+            if se.target_x < 0.0 then
+                se.target_x = 0.0
+            else if se.target_x > max_x then
+                se.target_x = max_x
+            end
+
+            let dx_diff float = se.target_x - se.offset_x
+            if dx_diff > -0.4 &&
+                  dx_diff < 0.4 then
+                se.offset_x = se.target_x
+            else
+                se.offset_x = se.offset_x + dx_diff * 0.30
+            end
+
+            scroll_off_x = se.offset_x
+        end
+
+        node.scroll_x = scroll_off_x
+        node.scroll_y = scroll_off
+        vec:set<ScrollEntry>(mut sc, si, se)
+        ui.scrolls = sc
+        ns = ui.nodes
+        vec:set<UiNode>(mut ns, idx, node)
+        ui.nodes = ns
+    end
+
+    /* Wrapped flex-row layout (responsive card grids) */
+    if node.is_row &&
+          node.st.wrap then
+        let wx float = 0.0
+        let wy float = 0.0
+        let row_h float = 0.0
+        let wch int64 = node.first_child
+
+        while wch >= 0 do
+            ns = ui.nodes
+            let cn UiNode = vec:get<UiNode>(&ns, wch)
+
+            if cn.st.is_abs then
+                layout_node(mut ui, wch, cn.st.abs_x, cn.st.abs_y, cn.meas_w, cn.meas_h)
+            else
+                let cw_outer float = cn.meas_w + cn.st.mar_l + cn.st.mar_r
+                let ch_outer float = cn.meas_h + cn.st.mar_t + cn.st.mar_b
+
+                if wx > 0.0 &&
+                      wx + cw_outer > inner_w then
+                    wx = 0.0
+                    wy = wy + row_h + node.st.gap
+                    row_h = 0.0
+                end
+
+                layout_node(
+                    mut ui,
+                    wch,
+                    inner_x + wx + cn.st.mar_l - scroll_off_x,
+                    inner_y + wy + cn.st.mar_t - scroll_off,
+                    cn.meas_w,
+                    cn.meas_h
+                )
+                wx = wx + cw_outer + node.st.gap
+
+                if ch_outer > row_h then
+                    row_h = ch_outer
+                end
+            end
+
+            ns = ui.nodes
+            let after UiNode = vec:get<UiNode>(&ns, wch)
+            wch = after.next_sibling
+        end
+
+        return
+    end
+
+    /* Collect flow totals for justify/grow math */
+    let ch int64 = node.first_child
+    let count int64 = 0
+    let used float = 0.0
+    let total_grow float = 0.0
+
+    while ch >= 0 do
+        let cn UiNode = vec:get<UiNode>(&ns, ch)
+
+        if !cn.st.is_abs then
+            if node.is_row then
+                used = used + cn.meas_w + cn.st.mar_l + cn.st.mar_r
+            else
+                used = used + cn.meas_h + cn.st.mar_t + cn.st.mar_b
+            end
+
+            total_grow = total_grow + cn.st.grow
+            count += 1
+        end
+
+        ch = cn.next_sibling
+    end
+
+    let total_gap float = 0.0
+    if count > 1 then
+        total_gap = node.st.gap * ((count - 1) as float)
+    end
+
+    let main_avail float = inner_h
+    if node.is_row then
+        main_avail = inner_w
+    end
+
+    let free_space float = main_avail - used - total_gap
+    if free_space < 0.0 then
+        free_space = 0.0
+    end
+
+    let cursor float = 0.0
+    let step_gap float = node.st.gap
+
+    if total_grow <= 0.0 then
+        if node.st.justify == 1 then
+            cursor = free_space * 0.5
+        else if node.st.justify == 2 &&
+                  count > 1 then
+            step_gap = node.st.gap + free_space / ((count - 1) as float)
+        else if node.st.justify == 3 then
+            cursor = free_space
+        else if node.st.justify == 4 &&
+                  count > 0 then
+            let slot float = free_space / (count as float)
+            cursor = slot * 0.5
+            step_gap = node.st.gap + slot
+        else if node.st.justify == 5 &&
+                  count > 0 then
+            let slot float = free_space / ((count + 1) as float)
+            cursor = slot
+            step_gap = node.st.gap + slot
+        end
+    end
+
+    /* Place each child */
+    ch = node.first_child
+
+    while ch >= 0 do
+        ns = ui.nodes
+        let cn UiNode = vec:get<UiNode>(&ns, ch)
+
+        if cn.st.is_abs then
+            layout_node(mut ui, ch, cn.st.abs_x, cn.st.abs_y, cn.meas_w, cn.meas_h)
+        else if node.is_row then
+            let cw float = cn.meas_w
+            let ch_sz float = cn.meas_h
+
+            if total_grow > 0.0 &&
+                  cn.st.grow > 0.0 then
+                cw = cw + free_space * (cn.st.grow / total_grow)
+            end
+
+            if cn.st.max_w > 0.0 &&
+                  cw > cn.st.max_w then
+                cw = cn.st.max_w
+            end
+
+            let cy float = inner_y + cn.st.mar_t
+            if node.st.align_x == 1 then
+                cy = inner_y + (inner_h - ch_sz) * 0.5
+            else if node.st.align_x == 2 then
+                cy = inner_y + inner_h - ch_sz - cn.st.mar_b
+            else if node.st.align_x == 3 then
+                ch_sz = inner_h - cn.st.mar_t - cn.st.mar_b
+                if ch_sz < 0.0 then
+                    ch_sz = 0.0
+                end
+            end
+
+            layout_node(mut ui, ch, inner_x + cursor + cn.st.mar_l - scroll_off_x, cy - scroll_off, cw, ch_sz)
+            cursor = cursor + cw + cn.st.mar_l + cn.st.mar_r + step_gap
+        else
+            let ch_sz float = cn.meas_h
+            let cw float = cn.meas_w
+
+            if total_grow > 0.0 &&
+                  cn.st.grow > 0.0 &&
+                  cn.kind != 4 then
+                ch_sz = ch_sz + free_space * (cn.st.grow / total_grow)
+            end
+
+            if cn.st.max_h > 0.0 &&
+                  ch_sz > cn.st.max_h then
+                ch_sz = cn.st.max_h
+            end
+
+            if cn.st.grow > 0.0 &&
+                  cn.kind == 4 then
+                cw = inner_w - cn.st.mar_l - cn.st.mar_r
+            end
+
+            let cx float = inner_x + cn.st.mar_l
+            if node.st.align_x == 1 then
+                cx = inner_x + (inner_w - cw) * 0.5
+            else if node.st.align_x == 2 then
+                cx = inner_x + inner_w - cw - cn.st.mar_r
+            else if node.st.align_x == 3 then
+                cw = inner_w - cn.st.mar_l - cn.st.mar_r
+                if cw < 0.0 then
+                    cw = 0.0
+                end
+            end
+
+            layout_node(mut ui, ch, cx - scroll_off_x, inner_y + cursor + cn.st.mar_t - scroll_off, cw, ch_sz)
+            cursor = cursor + ch_sz + cn.st.mar_t + cn.st.mar_b + step_gap
+        end
+
+        ns = ui.nodes
+        let after UiNode = vec:get<UiNode>(&ns, ch)
+        ch = after.next_sibling
+    end
+end

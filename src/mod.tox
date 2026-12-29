@@ -1,0 +1,231 @@
+import std:vec
+import @toxlibs::wintx
+import @toxlibs::drwtx
+import style:style
+import style:layout
+import style:visual
+import types:types
+import widgets:basic
+import widgets:controls
+import widgets:input
+import layout:measure
+import layout:place
+import layout:paint
+
+/*
+ * Allocate a new persistent Ui context.
+ */
+pub fun new() Ui
+    let empty_tex Texture = drwtx:empty_texture()
+
+    return Ui(
+        vec:new<UiNode>(),
+        vec:new<int64>(),
+        vec:new<HitEntry>(),
+        vec:new<ScrollEntry>(),
+        vec:new<EllipsisEntry>(),
+        0.0,
+        0.0,
+        -1.0,
+        -1.0,
+        false,
+        false,
+        false,
+        0.0,
+        0.0,
+        "",
+        "",
+        "",
+        false,
+        false,
+        false,
+        false,
+        "",
+        0,
+        false,
+        0,
+        empty_tex
+    )
+end
+
+/*
+ * Feed a wintx mouse, scroll, or keyboard event into the UI input state.
+ */
+pub fun event(mut ui Ui, &ev Event)
+    if ev.kind == EVENT_MOUSE_MOVE then
+        ui.mouse_x = ev.mouse_x
+
+        if ui.win_h > 0.0 then
+            ui.mouse_y = ui.win_h - ev.mouse_y
+        else
+            ui.mouse_y = ev.mouse_y
+        end
+    else if ev.kind == EVENT_MOUSE_DOWN then
+        ui.mouse_down = true
+        ui.mouse_clicked = true
+    else if ev.kind == EVENT_MOUSE_UP then
+        ui.mouse_down = false
+        ui.mouse_released = true
+    else if ev.kind == EVENT_MOUSE_SCROLL then
+        ui.scroll_dx = ui.scroll_dx + ev.scroll_x
+        ui.scroll_dy = ui.scroll_dy + ev.scroll_y
+    else if ev.kind == EVENT_KEY_DOWN then
+        if ev.key == KEY_LEFT_SHIFT ||
+              ev.key == KEY_RIGHT_SHIFT then
+            ui.shift_down = true
+        else if ev.key == KEY_LEFT_SUPER ||
+                  ev.key == KEY_RIGHT_SUPER then
+            ui.cmd_down = true
+        else if ev.key == KEY_ESCAPE &&
+                  ui.focus_id.len > 0 then
+            ui.focus_id = ""
+            ui.sel_all = false
+        else if ui.cmd_down &&
+                  ui.focus_id.len > 0 then
+            if ev.key == KEY_A then
+                ui.sel_all = true
+            else if ev.key == KEY_BACKSPACE then
+                ui.clear_input = true
+                ui.sel_all = false
+            end
+        else if ev.key == KEY_BACKSPACE then
+            ui.backspace_count = ui.backspace_count + 1
+        else if ev.key == KEY_ENTER then
+            ui.enter_pressed = true
+        else if ui.focus_id.len > 0 then
+            let ch string = input:key_to_char(ev.key, ui.shift_down)
+            if ch.len > 0 then
+                ui.key_buf = ui.key_buf + ch
+            end
+        end
+    else if ev.kind == EVENT_KEY_UP then
+        if ev.key == KEY_LEFT_SHIFT ||
+              ev.key == KEY_RIGHT_SHIFT then
+            ui.shift_down = false
+        else if ev.key == KEY_LEFT_SUPER ||
+                  ev.key == KEY_RIGHT_SUPER then
+            ui.cmd_down = false
+        end
+    end
+end
+
+/*
+ * Query whether a keyed container or widget is currently hovered.
+ */
+pub fun hovered(&ui Ui, id string) bool
+    return ui.hot_id == id
+end
+
+/*
+ * Query whether a keyed container or widget was clicked this frame.
+ */
+pub fun clicked(&ui Ui, id string) bool
+    return ui.mouse_clicked && ui.hot_id == id
+end
+
+/*
+ * Return true when a text input currently has keyboard focus.
+ */
+pub fun has_focus(&ui Ui) bool
+    return ui.focus_id.len > 0
+end
+
+/*
+ * Start a new UI frame. Clears the flat node pool while preserving capacity.
+ */
+pub fun start(mut ui Ui, win_w float, win_h float)
+    ui.win_w = win_w
+    ui.win_h = win_h
+
+    let ns Vec<UiNode> = ui.nodes
+    ns.len = 0
+    ui.nodes = ns
+
+    let sk Vec<int64> = ui.stack
+    sk.len = 0
+    ui.stack = sk
+
+    ui.hot_id = ""
+end
+
+/*
+ * Open a universal flex container (defaults to row; switch with :flex_col()).
+ * Close with ui:end_el().
+ */
+pub fun div(mut ui Ui, st Style)
+    types:open_container(mut ui, st.is_row, st)
+end
+
+/*
+ * Open a vertical flex column container. Close with ui:end_el().
+ */
+pub fun col(mut ui Ui, st Style)
+    types:open_container(mut ui, false, st)
+end
+
+/*
+ * Open a horizontal flex row container. Close with ui:end_el().
+ */
+pub fun row(mut ui Ui, st Style)
+    types:open_container(mut ui, true, st)
+end
+
+/*
+ * Close the currently open container.
+ */
+pub fun end_el(mut ui Ui)
+    let sk Vec<int64> = ui.stack
+
+    if sk.len > 0 then
+        sk.len = sk.len - 1
+        ui.stack = sk
+    end
+end
+
+/*
+ * Run measure, layout, and paint passes for every root node, then clear
+ * per-frame edge-triggered input flags.
+ */
+pub fun draw(mut ui Ui, mut r Renderer)
+    let hs Vec<HitEntry> = ui.hits
+    hs.len = 0
+    ui.hits = hs
+
+    let ns Vec<UiNode> = ui.nodes
+
+    for i in 0..ns.len do
+        ns = ui.nodes
+        let node UiNode = vec:get<UiNode>(&ns, i)
+
+        if node.parent == -1 then
+            measure:measure_node(mut ui, mut r, i)
+            ns = ui.nodes
+            let m UiNode = vec:get<UiNode>(&ns, i)
+
+            let rx float = 0.0
+            let ry float = 0.0
+            if m.st.is_abs then
+                rx = m.st.abs_x
+                ry = m.st.abs_y
+            end
+
+            place:layout_node(mut ui, i, rx, ry, m.meas_w, m.meas_h)
+            paint:paint_node(mut ui, mut r, i, 0.0, 0.0, 0.0, 0.0, 1.0)
+        end
+    end
+
+    ui.mouse_clicked = false
+
+    if ui.mouse_released then
+        ui.active_id = ""
+        ui.mouse_released = false
+    end
+
+    ui.scroll_dx = 0.0
+    ui.scroll_dy = 0.0
+    ui.key_buf = ""
+    ui.backspace_count = 0
+    ui.clear_input = false
+    ui.enter_pressed = false
+    ui.frame_tick = ui.frame_tick + 1
+end

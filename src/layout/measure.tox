@@ -1,0 +1,217 @@
+import std:vec
+import @toxlibs::drwtx
+import types:types
+
+/*
+ * Clamp a measured size against optional min/max Style bounds (0.0 = unset).
+ */
+fun clamp_dim(val float, min_v float, max_v float) float
+    let out float = val
+
+    if min_v > 0.0 &&
+          out < min_v then
+        out = min_v
+    end
+
+    if max_v > 0.0 &&
+          out > max_v then
+        out = max_v
+    end
+
+    return out
+end
+
+/*
+ * Pass 1: bottom-up intrinsic measurement for every node.
+ */
+pub fun measure_node(mut ui Ui, mut r Renderer, idx int64)
+    let ns Vec<UiNode> = ui.nodes
+    let node UiNode = vec:get<UiNode>(&ns, idx)
+
+    if node.kind == 1 then
+        let tw float = 0.0
+        let th float = 0.0
+
+        if node.font_name.len > 0 then
+            drwtx:measure_text(node.label, node.font_size, node.font_name, mut tw, mut th)
+        else
+            r:text_size(node.label, node.font_size, mut tw, mut th)
+        end
+
+        if node.value2 > 0.0 &&
+              tw > node.value2 then
+            tw = node.value2
+        end
+
+        node.meas_w = tw
+        node.meas_h = th
+        vec:set<UiNode>(mut ns, idx, node)
+        ui.nodes = ns
+        return
+    else if node.kind == 10 then
+        let max_w float = node.value2
+        let lines int64 = 1
+        let tw float = 0.0
+        let th float = 0.0
+
+        r:text_size(node.label, node.font_size, mut tw, mut th)
+        if max_w > 0.0 &&
+              tw > max_w then
+            let est int64 = ((tw / max_w) as int64) + 1
+            if est > lines then
+                lines = est
+            end
+            tw = max_w
+        end
+
+        node.meas_w = tw
+        node.meas_h = (lines as float) * (node.font_size * 1.4 + node.value)
+        vec:set<UiNode>(mut ns, idx, node)
+        ui.nodes = ns
+        return
+    else if node.kind == 2 ||
+              node.kind == 3 ||
+              node.kind == 6 ||
+              node.kind == 7 ||
+              node.kind == 8 then
+        node.meas_w = clamp_dim(node.st.w, node.st.min_w, node.st.max_w)
+        node.meas_h = clamp_dim(node.st.h, node.st.min_h, node.st.max_h)
+        vec:set<UiNode>(mut ns, idx, node)
+        ui.nodes = ns
+        return
+    else if node.kind == 9 then
+        node.meas_w = 0.0
+        node.meas_h = 0.0
+        vec:set<UiNode>(mut ns, idx, node)
+        ui.nodes = ns
+        return
+    else if node.kind == 4 then
+        let tw float = 0.0
+        let th float = 0.0
+        r:text_size(node.label, node.font_size, mut tw, mut th)
+
+        let bw float = node.st.w
+        if bw <= 0.0 then
+            bw = tw + node.st.pad_l + node.st.pad_r
+        end
+
+        let bh float = node.st.h
+        if bh <= 0.0 then
+            bh = th + 16.0
+        end
+
+        node.meas_w = clamp_dim(bw, node.st.min_w, node.st.max_w)
+        node.meas_h = clamp_dim(bh, node.st.min_h, node.st.max_h)
+        vec:set<UiNode>(mut ns, idx, node)
+        ui.nodes = ns
+        return
+    else if node.kind == 5 then
+        let tw float = 0.0
+        let th float = 0.0
+        r:text_size(node.label, node.font_size, mut tw, mut th)
+        node.meas_w = 22.0 + 10.0 + tw
+        node.meas_h = node.st.h
+        vec:set<UiNode>(mut ns, idx, node)
+        ui.nodes = ns
+        return
+    end
+
+    /* Container node: measure all children first */
+    let ch int64 = node.first_child
+    let count int64 = 0
+    let sum_w float = 0.0
+    let sum_h float = 0.0
+    let max_w float = 0.0
+    let max_h float = 0.0
+
+    /* Track wrapped row height when node.is_row && node.st.wrap */
+    let wrap_limit float = node.st.w - node.st.pad_l - node.st.pad_r
+    let line_x float = 0.0
+    let line_h float = 0.0
+    let wrapped_h float = 0.0
+
+    while ch >= 0 do
+        measure_node(mut ui, mut r, ch)
+        ns = ui.nodes
+        let cn UiNode = vec:get<UiNode>(&ns, ch)
+
+        if !cn.st.is_abs then
+            let cw_outer float = cn.meas_w + cn.st.mar_l + cn.st.mar_r
+            let ch_outer float = cn.meas_h + cn.st.mar_t + cn.st.mar_b
+
+            sum_w = sum_w + cw_outer
+            sum_h = sum_h + ch_outer
+
+            if cw_outer > max_w then
+                max_w = cw_outer
+            end
+
+            if ch_outer > max_h then
+                max_h = ch_outer
+            end
+
+            if node.is_row &&
+                  node.st.wrap &&
+                  wrap_limit > 0.0 then
+                if line_x > 0.0 &&
+                      line_x + node.st.gap + cw_outer > wrap_limit then
+                    wrapped_h = wrapped_h + line_h + node.st.gap
+                    line_x = cw_outer
+                    line_h = ch_outer
+                else
+                    if line_x > 0.0 then
+                        line_x = line_x + node.st.gap + cw_outer
+                    else
+                        line_x = cw_outer
+                    end
+
+                    if ch_outer > line_h then
+                        line_h = ch_outer
+                    end
+                end
+            end
+
+            count += 1
+        end
+
+        ch = cn.next_sibling
+    end
+
+    let total_gap float = 0.0
+    if count > 1 then
+        total_gap = node.st.gap * ((count - 1) as float)
+    end
+
+    let cw float = 0.0
+    let ch_sz float = 0.0
+
+    if node.is_row then
+        if node.st.wrap &&
+              wrap_limit > 0.0 then
+            cw = node.st.w
+            ch_sz = wrapped_h + line_h + node.st.pad_t + node.st.pad_b
+        else
+            cw = sum_w + total_gap + node.st.pad_l + node.st.pad_r
+            ch_sz = max_h + node.st.pad_t + node.st.pad_b
+        end
+    else
+        cw = max_w + node.st.pad_l + node.st.pad_r
+        ch_sz = sum_h + total_gap + node.st.pad_t + node.st.pad_b
+    end
+
+    node.content_w = cw
+    node.content_h = ch_sz
+
+    if node.st.w > 0.0 then
+        cw = node.st.w
+    end
+
+    if node.st.h > 0.0 then
+        ch_sz = node.st.h
+    end
+
+    node.meas_w = clamp_dim(cw, node.st.min_w, node.st.max_w)
+    node.meas_h = clamp_dim(ch_sz, node.st.min_h, node.st.max_h)
+    vec:set<UiNode>(mut ns, idx, node)
+    ui.nodes = ns
+end

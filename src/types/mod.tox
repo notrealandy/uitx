@@ -1,0 +1,269 @@
+import std:vec
+import @toxlibs::drwtx
+import style:style
+
+/*
+ * Node kinds stored inside the flat frame tree.
+ *   0 = container (row / col / scroll)
+ *   1 = text label (value2 > 0 enables max_w ellipsis truncation)
+ *   2 = dot (filled circle)
+ *   3 = progress bar
+ *   4 = button
+ *   5 = checkbox
+ *   6 = slider
+ *   7 = image (GPU texture with optional corner radius)
+ *   8 = text input
+ *   9 = spacer (flexible empty gap filler)
+ *   10 = wrapped multi-line text label (value2 = max_w)
+ */
+pub struct UiNode
+    kind int64
+    is_row bool
+    is_scroll bool
+    id string
+    parent int64
+    first_child int64
+    last_child int64
+    next_sibling int64
+
+    st Style
+
+    label string
+    placeholder string
+    font_name string
+    font_size float
+    col Color
+    tex Texture
+    value float
+    value2 float
+    checked bool
+
+    meas_w float
+    meas_h float
+    x float
+    y float
+    w float
+    h float
+    scroll_x float
+    scroll_y float
+    content_w float
+    content_h float
+end
+
+pub struct HitEntry
+    id string
+    x float
+    y float
+    w float
+    h float
+    clip_x float
+    clip_y float
+    clip_w float
+    clip_h float
+end
+
+pub struct ScrollEntry
+    id string
+    offset float
+    target_offset float
+    max_offset float
+    offset_x float
+    target_x float
+    max_x float
+end
+
+pub struct EllipsisEntry
+    text string
+    font_size float
+    max_w float
+    result string
+end
+
+pub struct Ui
+    nodes Vec<UiNode>
+    stack Vec<int64>
+    hits Vec<HitEntry>
+    scrolls Vec<ScrollEntry>
+    ell_cache Vec<EllipsisEntry>
+
+    win_w float
+    win_h float
+    mouse_x float
+    mouse_y float
+    mouse_down bool
+    mouse_clicked bool
+    mouse_released bool
+    scroll_dx float
+    scroll_dy float
+    active_id string
+    hot_id string
+    focus_id string
+    shift_down bool
+    cmd_down bool
+    sel_all bool
+    clear_input bool
+    key_buf string
+    backspace_count int64
+    enter_pressed bool
+    frame_tick int64
+    empty_tex Texture
+end
+
+/*
+ * Look up a widget's previous-frame layout rectangle by string id.
+ */
+pub fun find_hit(&ui Ui, id string) int64
+    let hs Vec<HitEntry> = ui.hits
+
+    for i in 0..hs.len do
+        let he HitEntry = vec:get<HitEntry>(&hs, i)
+
+        if he.id == id then
+            return i
+        end
+    end
+
+    return -1
+end
+
+/*
+ * Return true when (mx, my) lies inside both the widget rect and its active clip.
+ */
+pub fun point_in_hit(mx float, my float, he HitEntry) bool
+    if he.clip_w > 0.0 &&
+          he.clip_h > 0.0 then
+        if mx < he.clip_x ||
+              mx > he.clip_x + he.clip_w ||
+              my < he.clip_y ||
+              my > he.clip_y + he.clip_h then
+            return false
+        end
+    end
+
+    return mx >= he.x &&
+           mx <= he.x + he.w &&
+           my >= he.y &&
+           my <= he.y + he.h
+end
+
+/*
+ * Return the index of a persisted scroll offset entry, creating one if absent.
+ */
+pub fun get_scroll_idx(mut ui Ui, id string) int64
+    let sc Vec<ScrollEntry> = ui.scrolls
+
+    for i in 0..sc.len do
+        let se ScrollEntry = vec:get<ScrollEntry>(&sc, i)
+
+        if se.id == id then
+            return i
+        end
+    end
+
+    let idx int64 = sc.len
+    vec:push<ScrollEntry>(mut sc, ScrollEntry(id, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0))
+    ui.scrolls = sc
+    return idx
+end
+
+/*
+ * Append a node under the current top-of-stack container and return its index.
+ */
+pub fun push_node(mut ui Ui, node UiNode) int64
+    let ns Vec<UiNode> = ui.nodes
+    let sk Vec<int64> = ui.stack
+    let idx int64 = ns.len
+    let parent_idx int64 = -1
+
+    if sk.len > 0 then
+        parent_idx = vec:get<int64>(&sk, sk.len - 1)
+    end
+
+    node.parent = parent_idx
+    vec:push<UiNode>(mut ns, node)
+
+    if parent_idx >= 0 then
+        let p UiNode = vec:get<UiNode>(&ns, parent_idx)
+
+        if p.first_child < 0 then
+            p.first_child = idx
+            p.last_child = idx
+        else
+            let prev UiNode = vec:get<UiNode>(&ns, p.last_child)
+            prev.next_sibling = idx
+            vec:set<UiNode>(mut ns, p.last_child, prev)
+            p.last_child = idx
+        end
+
+        vec:set<UiNode>(mut ns, parent_idx, p)
+    end
+
+    ui.nodes = ns
+    return idx
+end
+
+/*
+ * Push a new container node onto both the flat node pool and the nesting stack.
+ */
+pub fun open_container(mut ui Ui, is_row bool, st Style)
+    let eff_id string = st.id
+    let is_scroll bool = (st.scroll_x || st.scroll_y) && eff_id.len > 0
+    let scroll_x float = 0.0
+    let scroll_y float = 0.0
+
+    if is_scroll then
+        let si int64 = get_scroll_idx(mut ui, eff_id)
+        let sc Vec<ScrollEntry> = ui.scrolls
+        let se ScrollEntry = vec:get<ScrollEntry>(&sc, si)
+        scroll_x = se.offset_x
+        scroll_y = se.offset
+    end
+
+    if !is_scroll &&
+          eff_id.len > 0 then
+        let hi int64 = find_hit(&ui, eff_id)
+        if hi >= 0 then
+            let hs Vec<HitEntry> = ui.hits
+            let he HitEntry = vec:get<HitEntry>(&hs, hi)
+            if point_in_hit(ui.mouse_x, ui.mouse_y, he) then
+                ui.hot_id = eff_id
+            end
+        end
+    end
+
+    let node UiNode = UiNode(
+        0,
+        is_row,
+        is_scroll,
+        eff_id,
+        -1,
+        -1,
+        -1,
+        -1,
+        st,
+        "",
+        "",
+        "",
+        0.0,
+        drwtx:color_white(),
+        ui.empty_tex,
+        0.0,
+        0.0,
+        false,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        scroll_x,
+        scroll_y,
+        0.0,
+        0.0
+    )
+
+    let idx int64 = push_node(mut ui, node)
+    let sk Vec<int64> = ui.stack
+    vec:push<int64>(mut sk, idx)
+    ui.stack = sk
+end
