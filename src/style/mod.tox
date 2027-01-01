@@ -2,7 +2,8 @@ import @toxlibs::drwtx
 
 /*
  * Pure value style description passed into container and widget builders.
- * Zero heap allocations, zero borrows. Chain setters fluently via uitx:style().
+ * Zero heap allocations, zero borrows. Chain setters via uitx:style(),
+ * uitx:class("name"), uitx:class("scope:name"), or uitx:id("name").
  */
 pub struct Style
     w float
@@ -70,6 +71,25 @@ pub struct Style
     border_l_col Color
 
     id string
+    class_name string
+    set_flags int64
+end
+
+/*
+ * Return true if the given bitmask flag is set on flags.
+ */
+pub fun has_flag(flags int64, bit int64) bool
+    return ((flags / bit) % 2) == 1
+end
+
+/*
+ * Set the given bitmask flag if not already set.
+ */
+pub fun mark_flag(flags int64, bit int64) int64
+    if ((flags / bit) % 2) == 0 then
+        return flags + bit
+    end
+    return flags
 end
 
 /*
@@ -135,15 +155,35 @@ pub fun style() Style
         clear,
         0.0,
         clear,
-        ""
+        "",
+        "",
+        0
     )
 end
 
 /*
- * Return a blank Style pre-tagged with an interactive/selector id.
+ * Return a blank Style pre-tagged with an interactive / #id CSS selector.
  */
 pub fun id(name string) Style
     let s Style = style()
     s.id = name
+    return s
+end
+
+/*
+ * Return a blank Style pre-tagged with one or more space-separated .tcss classes.
+ */
+pub fun class(names string) Style
+    let s Style = style()
+    s.class_name = names
+    return s
+end
+
+/*
+ * Attach one or more .tcss class names onto an existing Style (e.g.
+ * uitx:id("play_btn"):cls("btn primary")).
+ */
+pub fun cls(s Style, names string) Style
+    s.class_name = names
     return s
 end

@@ -1,0 +1,128 @@
+import std:fs
+import std:vec
+import @toxlibs::drwtx
+import css:apply
+import css:parse
+
+/*
+ * Return a new empty Stylesheet.
+ */
+pub fun new_sheet() Stylesheet
+    return Stylesheet(vec:new<CssRule>())
+end
+
+/*
+ * Extract directory prefix (including trailing '/') from a file path.
+ */
+fun dir_of(path string) string
+    let last_slash int64 = -1
+    for i in 0..path.len do
+        if path[i] == '/' then
+            last_slash = i
+        end
+    end
+
+    if last_slash < 0 then
+        return ""
+    end
+
+    return path[0..last_slash + 1]
+end
+
+/*
+ * Extract filename stem without directory or extension (e.g.
+ * "assets/sidebar.tcss" -> "sidebar").
+ */
+fun scope_of(path string) string
+    let start int64 = 0
+    for i in 0..path.len do
+        if path[i] == '/' then
+            start = i + 1
+        end
+    end
+
+    let end_i int64 = path.len
+    for j in start..path.len do
+        if path[j] == '.' then
+            end_i = j
+        end
+    end
+
+    if end_i <= start then
+        return ""
+    end
+
+    return path[start..end_i].copy()
+end
+
+/*
+ * Compute a lightweight, overflow-safe rolling hash over the raw contents of
+ * all tracked `.tcss` files to detect edits without spawning shell processes.
+ */
+pub fun hash_css_files(&files Vec<string>) string
+    let h1 int64 = 5381
+    let h2 int64 = 7919
+    let total int64 = 0
+
+    for fi in 0..files.len do
+        let p string = vec:get<string>(files, fi)
+        let src string = fs:read_file(p)
+        total = total + src.len
+        for ci in 0..src.len do
+            let b int64 = src[ci] as int64
+            if b < 0 then
+                b = b + 256
+            end
+            h1 = (h1 * 131 + b + 1) % 1000000007
+            h2 = (h2 * 257 + b + 17) % 1000000009
+        end
+    end
+
+    return "|h1|_|h2|_|total|"
+end
+
+/*
+ * Load a .tcss file and recursively load any @import statements relative to
+ * it, appending all rules into sheet and recording resolved paths for debug
+ * live reloading.
+ */
+pub fun load_css_file(
+    mut sheet Stylesheet,
+    path string,
+    depth int64,
+    mut out_files Vec<string>
+) bool
+    if depth > 8 then
+        return false
+    end
+
+    let real_path string = drwtx:resolve_resource(path)
+    let src string = fs:read_file(real_path)
+    if src.len == 0 then
+        return false
+    end
+
+    let dup bool = false
+    for fi in 0..out_files.len do
+        if vec:get<string>(&out_files, fi) == real_path then
+            dup = true
+            break
+        end
+    end
+    if !dup then
+        vec:push<string>(mut out_files, real_path.copy())
+    end
+
+    let scope string = scope_of(path)
+    let dir string = dir_of(path)
+    let imports Vec<string> = vec:new<string>()
+
+    parse:parse_css_text(src, scope, mut sheet, mut imports)
+
+    for i in 0..imports.len do
+        let imp string = vec:get<string>(&imports, i)
+        load_css_file(mut sheet, "|dir||imp|", depth + 1, mut out_files)
+    end
+
+    return true
+end

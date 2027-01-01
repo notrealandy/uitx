@@ -1,12 +1,16 @@
 import std:vec
 import @toxlibs::drwtx
 import style:style
+import css:apply
 import types:types
 
 /*
  * Add a clickable button with a custom Style. Returns true on the click frame.
  */
 pub fun button_styled(mut ui Ui, id string, label_str string, st Style) bool
+    let sh Stylesheet = ui.sheet
+    apply:resolve_style(&sh, mut st)
+
     let clicked bool = false
     let hi int64 = types:find_hit(&ui, id)
 

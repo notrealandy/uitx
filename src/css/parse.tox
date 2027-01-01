@@ -1,0 +1,215 @@
+import std:vec
+import style:style
+import css:values
+import css:apply
+
+/*
+ * Parse a .tcss source string into rules appended to sheet.rules (tagged with
+ * scope) and return any relative @import paths discovered.
+ */
+pub fun parse_css_text(
+    src string,
+    scope string,
+    mut sheet Stylesheet,
+    mut out_imports Vec<string>
+)
+    let rules Vec<CssRule> = sheet.rules
+    let i int64 = 0
+    let n int64 = src.len
+
+    while i < n do
+        /* Skip whitespace and block comments */
+        while i < n do
+            let c int64 = src[i] as int64
+            if c == 32 ||
+                  c == 9 ||
+                  c == 10 ||
+                  c == 13 then
+                i += 1
+            else if i + 1 < n &&
+                      src[i] == '/' &&
+                      src[i + 1] == '*' then
+                i += 2
+                while i + 1 < n &&
+                      !(src[i] == '*' && src[i + 1] == '/') do
+                    i += 1
+                end
+                if i + 1 < n then
+                    i += 2
+                end
+            else
+                break
+            end
+        end
+
+        if i >= n then
+            break
+        end
+
+        /* Handle @import "path.tcss"; */
+        if i + 7 < n &&
+              src[i..i + 7] == "@import" then
+            i += 7
+            while i < n &&
+                  src[i] != '"' &&
+                  src[i] != ';' do
+                i += 1
+            end
+
+            if i < n &&
+                  src[i] == '"' then
+                i += 1
+                let ps int64 = i
+                while i < n &&
+                      src[i] != '"' do
+                    i += 1
+                end
+
+                if i > ps then
+                    let imp_slice string = src[ps..i]
+                    vec:push<string>(mut out_imports, imp_slice.copy())
+                end
+            end
+
+            while i < n &&
+                  src[i] != ';' do
+                i += 1
+            end
+            if i < n then
+                i += 1
+            end
+            continue
+        end
+
+        /* Read selector up to '{' */
+        let sel_start int64 = i
+        while i < n &&
+              src[i] != '{' do
+            i += 1
+        end
+
+        if i >= n then
+            break
+        end
+
+        let raw_sel string = values:trim(src[sel_start..i])
+        i += 1
+
+        /* Read declaration block up to '}' */
+        let blk_start int64 = i
+        while i < n &&
+              src[i] != '}' do
+            i += 1
+        end
+
+        let blk string = src[blk_start..i]
+        if i < n then
+            i += 1
+        end
+
+        if raw_sel.len < 2 then
+            continue
+        end
+
+        let kind int64 = 0
+        if raw_sel[0] == '#' then
+            kind = 1
+        else if raw_sel[0] != '.' then
+            continue
+        end
+
+        let sel_body string = raw_sel[1..raw_sel.len]
+        let pseudo int64 = 0
+        let name string = sel_body
+        let colon int64 = -1
+
+        for ci in 0..sel_body.len do
+            if sel_body[ci] == ':' then
+                colon = ci
+                break
+            end
+        end
+
+        if colon > 0 then
+            name = sel_body[0..colon]
+            let ps_name string = sel_body[colon + 1..sel_body.len]
+            if ps_name == "hover" then
+                pseudo = 1
+            else if ps_name == "active" then
+                pseudo = 2
+            end
+        end
+
+        let rst Style = style:style()
+
+        /* Parse prop: value; declarations inside block */
+        let bi int64 = 0
+        let bn int64 = blk.len
+
+        while bi < bn do
+            while bi < bn do
+                let c int64 = blk[bi] as int64
+                if c == 32 ||
+                      c == 9 ||
+                      c == 10 ||
+                      c == 13 ||
+                      c == 59 then
+                    bi += 1
+                else if bi + 1 < bn &&
+                          blk[bi] == '/' &&
+                          blk[bi + 1] == '*' then
+                    bi += 2
+                    while bi + 1 < bn &&
+                          !(blk[bi] == '*' && blk[bi + 1] == '/') do
+                        bi += 1
+                    end
+                    if bi + 1 < bn then
+                        bi += 2
+                    end
+                else
+                    break
+                end
+            end
+
+            if bi >= bn then
+                break
+            end
+
+            let p_start int64 = bi
+            while bi < bn &&
+                  blk[bi] != ':' &&
+                  blk[bi] != ';' do
+                bi += 1
+            end
+
+            if bi >= bn ||
+                  blk[bi] != ':' then
+                while bi < bn &&
+                      blk[bi] != ';' do
+                    bi += 1
+                end
+                continue
+            end
+
+            let prop string = blk[p_start..bi]
+            bi += 1
+
+            let v_start int64 = bi
+            while bi < bn &&
+                  blk[bi] != ';' do
+                bi += 1
+            end
+
+            let val string = blk[v_start..bi]
+            if bi < bn then
+                bi += 1
+            end
+
+            apply:apply_decl(mut rst, prop, val, pseudo)
+        end
+
+        vec:push<CssRule>(mut rules, CssRule(scope.copy(), name.copy(), kind, pseudo, rst))
+    end
+
+    sheet.rules = rules
+end

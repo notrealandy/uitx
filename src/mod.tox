@@ -1,9 +1,15 @@
+import std:os
+import std:time
 import std:vec
 import @toxlibs::wintx
 import @toxlibs::drwtx
 import style:style
 import style:layout
 import style:visual
+import css:css
+import css:values
+import css:apply
+import css:parse
 import types:types
 import widgets:basic
 import widgets:controls
@@ -11,6 +17,16 @@ import widgets:input
 import layout:measure
 import layout:place
 import layout:paint
+
+/*
+ * Detect whether the current binary is a debug (`-dev`) build so `.tcss` live
+ * reload is automatically enabled in debug mode and zero-overhead in release.
+ */
+fun is_debug_build() bool
+    let argv0 string = os:arg(0)
+    return argv0.len >= 4 &&
+           argv0[argv0.len - 4..argv0.len] == "-dev"
+end
 
 /*
  * Allocate a new persistent Ui context.
@@ -24,6 +40,12 @@ pub fun new() Ui
         vec:new<HitEntry>(),
         vec:new<ScrollEntry>(),
         vec:new<EllipsisEntry>(),
+        css:new_sheet(),
+        vec:new<string>(),
+        vec:new<string>(),
+        "",
+        is_debug_build(),
+        0,
         0.0,
         0.0,
         -1.0,
@@ -46,6 +68,95 @@ pub fun new() Ui
         0,
         empty_tex
     )
+end
+
+/*
+ * Load a .tcss stylesheet (and any relative @import files), appending its
+ * rules onto ui.sheet. Later files override earlier files like standard CSS.
+ * In debug (`-dev`) builds, all loaded files are watched for live reload.
+ */
+pub fun load_css(mut ui Ui, path string) bool
+    let sh Stylesheet = ui.sheet
+    let files Vec<string> = ui.css_files
+    let ok bool = css:load_css_file(mut sh, path, 0, mut files)
+    ui.sheet = sh
+    ui.css_files = files
+
+    if ok then
+        let roots Vec<string> = ui.css_roots
+        let dup bool = false
+        for i in 0..roots.len do
+            if vec:get<string>(&roots, i) == path then
+                dup = true
+                break
+            end
+        end
+        if !dup then
+            vec:push<string>(mut roots, path.copy())
+        end
+        ui.css_roots = roots
+        if ui.css_watch then
+            ui.css_hash = css:hash_css_files(&files)
+            ui.css_last_ms = time:now_ms()
+        end
+    end
+
+    return ok
+end
+
+/*
+ * Explicitly enable or disable runtime `.tcss` live reloading.
+ */
+pub fun set_css_hot_reload(mut ui Ui, enabled bool)
+    ui.css_watch = enabled
+    if enabled then
+        let files Vec<string> = ui.css_files
+        ui.css_hash = css:hash_css_files(&files)
+        ui.css_last_ms = time:now_ms()
+    end
+end
+
+/*
+ * Poll tracked `.tcss` files in debug builds (every 250ms) and hot-swap
+ * `ui.sheet` in place when any file changes, preserving all app state.
+ */
+fun maybe_reload_css(mut ui Ui)
+    if !ui.css_watch then
+        return
+    end
+    let files Vec<string> = ui.css_files
+    if files.len == 0 then
+        return
+    end
+
+    let now int64 = time:now_ms()
+    if now - ui.css_last_ms < 250 then
+        return
+    end
+    ui.css_last_ms = now
+
+    let h string = css:hash_css_files(&files)
+    if h == ui.css_hash then
+        return
+    end
+
+    let fresh Stylesheet = css:new_sheet()
+    let fresh_files Vec<string> = vec:new<string>()
+    let roots Vec<string> = ui.css_roots
+    let any_ok bool = false
+
+    for i in 0..roots.len do
+        let rp string = vec:get<string>(&roots, i)
+        if css:load_css_file(mut fresh, rp, 0, mut fresh_files) then
+            any_ok = true
+        end
+    end
+
+    if any_ok then
+        ui.sheet = fresh
+        ui.css_files = fresh_files
+        ui.css_hash = css:hash_css_files(&fresh_files)
+    end
 end
 
 /*
@@ -134,6 +245,7 @@ end
  * Start a new UI frame. Clears the flat node pool while preserving capacity.
  */
 pub fun start(mut ui Ui, win_w float, win_h float)
+    maybe_reload_css(mut ui)
     ui.win_w = win_w
     ui.win_h = win_h
 

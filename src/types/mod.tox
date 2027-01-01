@@ -1,6 +1,7 @@
 import std:vec
 import @toxlibs::drwtx
 import style:style
+import css:apply
 
 /*
  * Node kinds stored inside the flat frame tree.
@@ -85,6 +86,12 @@ pub struct Ui
     hits Vec<HitEntry>
     scrolls Vec<ScrollEntry>
     ell_cache Vec<EllipsisEntry>
+    sheet Stylesheet
+    css_roots Vec<string>
+    css_files Vec<string>
+    css_hash string
+    css_watch bool
+    css_last_ms int64
 
     win_w float
     win_h float
@@ -206,6 +213,16 @@ end
  * Push a new container node onto both the flat node pool and the nesting stack.
  */
 pub fun open_container(mut ui Ui, is_row bool, st Style)
+    let sh Stylesheet = ui.sheet
+    let had_dir bool = style:has_flag(st.set_flags, 65536)
+    apply:resolve_style(&sh, mut st)
+
+    let eff_row bool = is_row
+    if !had_dir &&
+          style:has_flag(st.set_flags, 65536) then
+        eff_row = st.is_row
+    end
+
     let eff_id string = st.id
     let is_scroll bool = (st.scroll_x || st.scroll_y) && eff_id.len > 0
     let scroll_x float = 0.0
@@ -233,7 +250,7 @@ pub fun open_container(mut ui Ui, is_row bool, st Style)
 
     let node UiNode = UiNode(
         0,
-        is_row,
+        eff_row,
         is_scroll,
         eff_id,
         -1,

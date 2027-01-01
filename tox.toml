@@ -1,6 +1,6 @@
 [package]
 name = "uitx"
-version = "0.1.0"
+version = "0.1.1"
 description = "Minimalist GPU-accelerated UI toolkit for Tox built on wintx and drwtx"
 
 [dependencies]

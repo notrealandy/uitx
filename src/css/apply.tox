@@ -1,0 +1,505 @@
+import std:vec
+import @toxlibs::drwtx
+import style:style
+import css:values
+
+/*
+ * A single parsed .tcss rule stored in the flat Stylesheet vector.
+ *   kind: 0 = .class selector, 1 = #id selector
+ *   pseudo: 0 = base, 1 = :hover, 2 = :active
+ */
+pub struct CssRule
+    scope string
+    name string
+    kind int64
+    pseudo int64
+    st Style
+end
+
+pub struct Stylesheet
+    rules Vec<CssRule>
+end
+
+/*
+ * Apply one prop: value declaration onto a rule Style, recording its flag bit.
+ */
+pub fun apply_decl(mut s Style, prop string, val string, pseudo int64)
+    let p string = values:trim(prop)
+    let v string = values:trim(val)
+
+    if p == "width" then
+        s.w = values:parse_float(v, 0.0)
+        s.set_flags = style:mark_flag(s.set_flags, 1)
+    else if p == "height" then
+        s.h = values:parse_float(v, 0.0)
+        s.set_flags = style:mark_flag(s.set_flags, 2)
+    else if p == "min-width" then
+        s.min_w = values:parse_float(v, 0.0)
+        s.set_flags = style:mark_flag(s.set_flags, 4)
+    else if p == "max-width" then
+        s.max_w = values:parse_float(v, 0.0)
+        s.set_flags = style:mark_flag(s.set_flags, 8)
+    else if p == "min-height" then
+        s.min_h = values:parse_float(v, 0.0)
+        s.set_flags = style:mark_flag(s.set_flags, 16)
+    else if p == "max-height" then
+        s.max_h = values:parse_float(v, 0.0)
+        s.set_flags = style:mark_flag(s.set_flags, 32)
+    else if p == "gap" then
+        s.gap = values:parse_float(v, 0.0)
+        s.set_flags = style:mark_flag(s.set_flags, 16384)
+    else if p == "flex-grow" ||
+              p == "grow" then
+        s.grow = values:parse_float(v, 0.0)
+        s.set_flags = style:mark_flag(s.set_flags, 32768)
+    else if p == "padding" then
+        let ws Vec<string> = values:split_words(v)
+        if ws.len == 1 then
+            let n float = values:parse_float(vec:get<string>(&ws, 0), 0.0)
+            s.pad_t = n
+            s.pad_r = n
+            s.pad_b = n
+            s.pad_l = n
+        else if ws.len == 2 then
+            let py float = values:parse_float(vec:get<string>(&ws, 0), 0.0)
+            let px float = values:parse_float(vec:get<string>(&ws, 1), 0.0)
+            s.pad_t = py
+            s.pad_b = py
+            s.pad_l = px
+            s.pad_r = px
+        else if ws.len >= 4 then
+            s.pad_t = values:parse_float(vec:get<string>(&ws, 0), 0.0)
+            s.pad_r = values:parse_float(vec:get<string>(&ws, 1), 0.0)
+            s.pad_b = values:parse_float(vec:get<string>(&ws, 2), 0.0)
+            s.pad_l = values:parse_float(vec:get<string>(&ws, 3), 0.0)
+        end
+        s.set_flags = style:mark_flag(s.set_flags, 64)
+        s.set_flags = style:mark_flag(s.set_flags, 128)
+        s.set_flags = style:mark_flag(s.set_flags, 256)
+        s.set_flags = style:mark_flag(s.set_flags, 512)
+    else if p == "padding-top" then
+        s.pad_t = values:parse_float(v, 0.0)
+        s.set_flags = style:mark_flag(s.set_flags, 64)
+    else if p == "padding-right" then
+        s.pad_r = values:parse_float(v, 0.0)
+        s.set_flags = style:mark_flag(s.set_flags, 128)
+    else if p == "padding-bottom" then
+        s.pad_b = values:parse_float(v, 0.0)
+        s.set_flags = style:mark_flag(s.set_flags, 256)
+    else if p == "padding-left" then
+        s.pad_l = values:parse_float(v, 0.0)
+        s.set_flags = style:mark_flag(s.set_flags, 512)
+    else if p == "margin" then
+        let ws Vec<string> = values:split_words(v)
+        if ws.len == 1 then
+            let n float = values:parse_float(vec:get<string>(&ws, 0), 0.0)
+            s.mar_t = n
+            s.mar_r = n
+            s.mar_b = n
+            s.mar_l = n
+        else if ws.len == 2 then
+            let my float = values:parse_float(vec:get<string>(&ws, 0), 0.0)
+            let mx float = values:parse_float(vec:get<string>(&ws, 1), 0.0)
+            s.mar_t = my
+            s.mar_b = my
+            s.mar_l = mx
+            s.mar_r = mx
+        else if ws.len >= 4 then
+            s.mar_t = values:parse_float(vec:get<string>(&ws, 0), 0.0)
+            s.mar_r = values:parse_float(vec:get<string>(&ws, 1), 0.0)
+            s.mar_b = values:parse_float(vec:get<string>(&ws, 2), 0.0)
+            s.mar_l = values:parse_float(vec:get<string>(&ws, 3), 0.0)
+        end
+        s.set_flags = style:mark_flag(s.set_flags, 1024)
+        s.set_flags = style:mark_flag(s.set_flags, 2048)
+        s.set_flags = style:mark_flag(s.set_flags, 4096)
+        s.set_flags = style:mark_flag(s.set_flags, 8192)
+    else if p == "margin-top" then
+        s.mar_t = values:parse_float(v, 0.0)
+        s.set_flags = style:mark_flag(s.set_flags, 1024)
+    else if p == "margin-right" then
+        s.mar_r = values:parse_float(v, 0.0)
+        s.set_flags = style:mark_flag(s.set_flags, 2048)
+    else if p == "margin-bottom" then
+        s.mar_b = values:parse_float(v, 0.0)
+        s.set_flags = style:mark_flag(s.set_flags, 4096)
+    else if p == "margin-left" then
+        s.mar_l = values:parse_float(v, 0.0)
+        s.set_flags = style:mark_flag(s.set_flags, 8192)
+    else if p == "flex-direction" then
+        if v == "column" ||
+              v == "col" then
+            s.is_row = false
+        else
+            s.is_row = true
+        end
+        s.set_flags = style:mark_flag(s.set_flags, 65536)
+    else if p == "flex-wrap" then
+        s.wrap = v == "wrap"
+        s.set_flags = style:mark_flag(s.set_flags, 1048576)
+    else if p == "align-items" then
+        if v == "center" then
+            s.align_x = 1
+        else if v == "end" ||
+                  v == "flex-end" then
+            s.align_x = 2
+        else if v == "stretch" then
+            s.align_x = 3
+        else
+            s.align_x = 0
+        end
+        s.set_flags = style:mark_flag(s.set_flags, 131072)
+    else if p == "justify-content" then
+        if v == "center" then
+            s.justify = 1
+        else if v == "between" ||
+                  v == "space-between" then
+            s.justify = 2
+        else if v == "end" ||
+                  v == "flex-end" then
+            s.justify = 3
+        else if v == "around" ||
+                  v == "space-around" then
+            s.justify = 4
+        else if v == "evenly" ||
+                  v == "space-evenly" then
+            s.justify = 5
+        else
+            s.justify = 0
+        end
+        s.set_flags = style:mark_flag(s.set_flags, 262144)
+    else if p == "overflow" then
+        if v == "hidden" then
+            s.clip = true
+            s.set_flags = style:mark_flag(s.set_flags, 2097152)
+        else if v == "auto" ||
+                  v == "scroll" then
+            s.clip = true
+            s.scroll_x = true
+            s.scroll_y = true
+            s.set_flags = style:mark_flag(s.set_flags, 2097152)
+            s.set_flags = style:mark_flag(s.set_flags, 4194304)
+            s.set_flags = style:mark_flag(s.set_flags, 8388608)
+        end
+    else if p == "overflow-x" then
+        if v == "auto" ||
+              v == "scroll" then
+            s.clip = true
+            s.scroll_x = true
+            s.set_flags = style:mark_flag(s.set_flags, 2097152)
+            s.set_flags = style:mark_flag(s.set_flags, 4194304)
+        end
+    else if p == "overflow-y" then
+        if v == "auto" ||
+              v == "scroll" then
+            s.clip = true
+            s.scroll_y = true
+            s.set_flags = style:mark_flag(s.set_flags, 2097152)
+            s.set_flags = style:mark_flag(s.set_flags, 8388608)
+        end
+    else if p == "scrollbar-width" then
+        s.scrollbar_w = values:parse_float(v, 4.0)
+        s.set_flags = style:mark_flag(s.set_flags, 8589934592)
+    else if p == "scrollbar-color" then
+        let ok bool = false
+        let c Color = values:parse_color(v, mut ok)
+        if ok then
+            s.scrollbar_col = c
+            s.has_scrollbar_col = true
+            s.set_flags = style:mark_flag(s.set_flags, 17179869184)
+        end
+    else if p == "border-radius" then
+        s.radius = values:parse_float(v, 0.0)
+        s.set_flags = style:mark_flag(s.set_flags, 16777216)
+    else if p == "opacity" then
+        let a float = values:parse_float(v, 1.0)
+        if a < 0.0 then
+            a = 0.0
+        else if a > 1.0 then
+            a = 1.0
+        end
+        s.opacity = a
+        s.set_flags = style:mark_flag(s.set_flags, 33554432)
+    else if p == "background" ||
+              p == "background-color" then
+        let g1 Color = drwtx:color_transparent()
+        let g2 Color = drwtx:color_transparent()
+        let dx float = 0.0
+        let dy float = 1.0
+        if pseudo == 0 &&
+              values:parse_gradient(v, mut g1, mut g2, mut dx, mut dy) then
+            s.grad_a = g1
+            s.grad_b = g2
+            s.grad_dx = dx
+            s.grad_dy = dy
+            s.has_grad = true
+            s.set_flags = style:mark_flag(s.set_flags, 536870912)
+        else
+            let ok bool = false
+            let c Color = values:parse_color(v, mut ok)
+            if ok then
+                if pseudo == 1 then
+                    s.bg_hover = c
+                    s.has_bg_hover = true
+                    s.set_flags = style:mark_flag(s.set_flags, 134217728)
+                else if pseudo == 2 then
+                    s.bg_active = c
+                    s.has_bg_active = true
+                    s.set_flags = style:mark_flag(s.set_flags, 268435456)
+                else
+                    s.bg = c
+                    s.has_bg = true
+                    s.set_flags = style:mark_flag(s.set_flags, 67108864)
+                end
+            end
+        end
+    else if p == "border-color" then
+        let ok bool = false
+        let c Color = values:parse_color(v, mut ok)
+        if ok then
+            if pseudo == 1 then
+                s.border_hover_col = c
+                s.has_border_hover = true
+                s.set_flags = style:mark_flag(s.set_flags, 2147483648)
+            else
+                s.border_col = c
+                s.set_flags = style:mark_flag(s.set_flags, 1073741824)
+            end
+        end
+    else if p == "border" ||
+              p == "border-top" ||
+              p == "border-right" ||
+              p == "border-bottom" ||
+              p == "border-left" then
+        let ws Vec<string> = values:split_words(v)
+        let bw float = 0.0
+        let bcol Color = drwtx:color_transparent()
+        let ok bool = false
+
+        if ws.len >= 1 then
+            bw = values:parse_float(vec:get<string>(&ws, 0), 0.0)
+        end
+        if ws.len >= 3 then
+            bcol = values:parse_color(vec:get<string>(&ws, 2), mut ok)
+        else if ws.len == 2 then
+            bcol = values:parse_color(vec:get<string>(&ws, 1), mut ok)
+        end
+
+        if p == "border" then
+            if pseudo == 1 && ok then
+                s.border_hover_col = bcol
+                s.has_border_hover = true
+                s.set_flags = style:mark_flag(s.set_flags, 2147483648)
+            else
+                s.border_w = bw
+                if ok then
+                    s.border_col = bcol
+                end
+                s.set_flags = style:mark_flag(s.set_flags, 1073741824)
+            end
+        else if p == "border-top" then
+            s.border_t_w = bw
+            if ok then
+                s.border_t_col = bcol
+            end
+            s.set_flags = style:mark_flag(s.set_flags, 34359738368)
+        else if p == "border-right" then
+            s.border_r_w = bw
+            if ok then
+                s.border_r_col = bcol
+            end
+            s.set_flags = style:mark_flag(s.set_flags, 68719476736)
+        else if p == "border-bottom" then
+            s.border_b_w = bw
+            if ok then
+                s.border_b_col = bcol
+            end
+            s.set_flags = style:mark_flag(s.set_flags, 137438953472)
+        else if p == "border-left" then
+            s.border_l_w = bw
+            if ok then
+                s.border_l_col = bcol
+            end
+            s.set_flags = style:mark_flag(s.set_flags, 274877906944)
+        end
+    else if p == "box-shadow" then
+        let ws Vec<string> = values:split_words(v)
+        if ws.len >= 2 then
+            let blur float = values:parse_float(vec:get<string>(&ws, 0), 0.0)
+            let ok bool = false
+            let scol Color = values:parse_color(vec:get<string>(&ws, 1), mut ok)
+            if ok then
+                s.shadow_blur = blur
+                s.shadow_col = scol
+                s.set_flags = style:mark_flag(s.set_flags, 4294967296)
+            end
+        end
+    end
+end
+
+/*
+ * Copy fields set in rule onto dst without overwriting any field already set
+ * inline (recorded in locked_flags).
+ */
+fun merge_into(mut dst Style, rule Style, locked int64)
+    let rf int64 = rule.set_flags
+
+    if style:has_flag(rf, 1) && !style:has_flag(locked, 1) then dst.w = rule.w end
+    if style:has_flag(rf, 2) && !style:has_flag(locked, 2) then dst.h = rule.h end
+    if style:has_flag(rf, 4) && !style:has_flag(locked, 4) then dst.min_w = rule.min_w end
+    if style:has_flag(rf, 8) && !style:has_flag(locked, 8) then dst.max_w = rule.max_w end
+    if style:has_flag(rf, 16) && !style:has_flag(locked, 16) then dst.min_h = rule.min_h end
+    if style:has_flag(rf, 32) && !style:has_flag(locked, 32) then dst.max_h = rule.max_h end
+    if style:has_flag(rf, 64) && !style:has_flag(locked, 64) then dst.pad_t = rule.pad_t end
+    if style:has_flag(rf, 128) && !style:has_flag(locked, 128) then dst.pad_r = rule.pad_r end
+    if style:has_flag(rf, 256) && !style:has_flag(locked, 256) then dst.pad_b = rule.pad_b end
+    if style:has_flag(rf, 512) && !style:has_flag(locked, 512) then dst.pad_l = rule.pad_l end
+    if style:has_flag(rf, 1024) && !style:has_flag(locked, 1024) then dst.mar_t = rule.mar_t end
+    if style:has_flag(rf, 2048) && !style:has_flag(locked, 2048) then dst.mar_r = rule.mar_r end
+    if style:has_flag(rf, 4096) && !style:has_flag(locked, 4096) then dst.mar_b = rule.mar_b end
+    if style:has_flag(rf, 8192) && !style:has_flag(locked, 8192) then dst.mar_l = rule.mar_l end
+    if style:has_flag(rf, 16384) && !style:has_flag(locked, 16384) then dst.gap = rule.gap end
+    if style:has_flag(rf, 32768) && !style:has_flag(locked, 32768) then dst.grow = rule.grow end
+    if style:has_flag(rf, 65536) && !style:has_flag(locked, 65536) then dst.is_row = rule.is_row end
+    if style:has_flag(rf, 131072) && !style:has_flag(locked, 131072) then dst.align_x = rule.align_x end
+    if style:has_flag(rf, 262144) && !style:has_flag(locked, 262144) then dst.justify = rule.justify end
+    if style:has_flag(rf, 1048576) && !style:has_flag(locked, 1048576) then dst.wrap = rule.wrap end
+    if style:has_flag(rf, 2097152) && !style:has_flag(locked, 2097152) then dst.clip = rule.clip end
+    if style:has_flag(rf, 4194304) && !style:has_flag(locked, 4194304) then dst.scroll_x = rule.scroll_x end
+    if style:has_flag(rf, 8388608) && !style:has_flag(locked, 8388608) then dst.scroll_y = rule.scroll_y end
+    if style:has_flag(rf, 16777216) && !style:has_flag(locked, 16777216) then dst.radius = rule.radius end
+    if style:has_flag(rf, 33554432) && !style:has_flag(locked, 33554432) then dst.opacity = rule.opacity end
+    if style:has_flag(rf, 67108864) && !style:has_flag(locked, 67108864) then
+        dst.bg = rule.bg
+        dst.has_bg = rule.has_bg
+    end
+    if style:has_flag(rf, 134217728) && !style:has_flag(locked, 134217728) then
+        dst.bg_hover = rule.bg_hover
+        dst.has_bg_hover = rule.has_bg_hover
+    end
+    if style:has_flag(rf, 268435456) && !style:has_flag(locked, 268435456) then
+        dst.bg_active = rule.bg_active
+        dst.has_bg_active = rule.has_bg_active
+    end
+    if style:has_flag(rf, 536870912) && !style:has_flag(locked, 536870912) then
+        dst.grad_a = rule.grad_a
+        dst.grad_b = rule.grad_b
+        dst.grad_dx = rule.grad_dx
+        dst.grad_dy = rule.grad_dy
+        dst.has_grad = rule.has_grad
+    end
+    if style:has_flag(rf, 1073741824) && !style:has_flag(locked, 1073741824) then
+        dst.border_w = rule.border_w
+        dst.border_col = rule.border_col
+    end
+    if style:has_flag(rf, 2147483648) && !style:has_flag(locked, 2147483648) then
+        dst.border_hover_col = rule.border_hover_col
+        dst.has_border_hover = rule.has_border_hover
+    end
+    if style:has_flag(rf, 4294967296) && !style:has_flag(locked, 4294967296) then
+        dst.shadow_blur = rule.shadow_blur
+        dst.shadow_col = rule.shadow_col
+    end
+    if style:has_flag(rf, 8589934592) && !style:has_flag(locked, 8589934592) then
+        dst.scrollbar_w = rule.scrollbar_w
+    end
+    if style:has_flag(rf, 17179869184) && !style:has_flag(locked, 17179869184) then
+        dst.scrollbar_col = rule.scrollbar_col
+        dst.has_scrollbar_col = rule.has_scrollbar_col
+    end
+    if style:has_flag(rf, 34359738368) && !style:has_flag(locked, 34359738368) then
+        dst.border_t_w = rule.border_t_w
+        dst.border_t_col = rule.border_t_col
+    end
+    if style:has_flag(rf, 68719476736) && !style:has_flag(locked, 68719476736) then
+        dst.border_r_w = rule.border_r_w
+        dst.border_r_col = rule.border_r_col
+    end
+    if style:has_flag(rf, 137438953472) && !style:has_flag(locked, 137438953472) then
+        dst.border_b_w = rule.border_b_w
+        dst.border_b_col = rule.border_b_col
+    end
+    if style:has_flag(rf, 274877906944) && !style:has_flag(locked, 274877906944) then
+        dst.border_l_w = rule.border_l_w
+        dst.border_l_col = rule.border_l_col
+    end
+end
+
+/*
+ * Resolve matching .class, scope:class, and #id rules from sheet onto st.
+ * Inline overrides already recorded in st.set_flags always win.
+ */
+pub fun resolve_style(&sheet Stylesheet, mut st Style)
+    let rules Vec<CssRule> = sheet.rules
+    if rules.len == 0 then
+        return
+    end
+
+    if st.class_name.len == 0 &&
+          st.id.len == 0 then
+        return
+    end
+
+    let locked int64 = st.set_flags
+
+    /* 1. Apply space-separated .class / scope:class rules left-to-right */
+    if st.class_name.len > 0 then
+        let cname string = st.class_name
+        let i int64 = 0
+        let n int64 = cname.len
+
+        while i < n do
+            while i < n &&
+                  (cname[i] == ' ' || cname[i] == '\t') do
+                i += 1
+            end
+
+            if i >= n then
+                break
+            end
+
+            let start int64 = i
+            while i < n &&
+                  cname[i] != ' ' &&
+                  cname[i] != '\t' do
+                i += 1
+            end
+
+            let tok string = cname[start..i]
+            let colon int64 = -1
+            for ci in 0..tok.len do
+                if tok[ci] == ':' then
+                    colon = ci
+                    break
+                end
+            end
+
+            let want_scope string = ""
+            let want_name string = tok
+            if colon > 0 then
+                want_scope = tok[0..colon]
+                want_name = tok[colon + 1..tok.len]
+            end
+
+            for ri in 0..rules.len do
+                let rule CssRule = vec:get<CssRule>(&rules, ri)
+                if rule.kind == 0 &&
+                      rule.name == want_name &&
+                      (want_scope.len == 0 || rule.scope == want_scope) then
+                    merge_into(mut st, rule.st, locked)
+                end
+            end
+        end
+    end
+
+    /* 2. Apply #id rules (higher specificity than .class) */
+    if st.id.len > 0 then
+        for ri in 0..rules.len do
+            let rule CssRule = vec:get<CssRule>(&rules, ri)
+            if rule.kind == 1 &&
+                  rule.name == st.id then
+                merge_into(mut st, rule.st, locked)
+            end
+        end
+    end
+end

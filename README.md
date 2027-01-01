@@ -18,7 +18,8 @@ Because it hooks onto any `wintx` + `drwtx` frame instead of owning the app loop
 - [Minimal Starter App](#minimal-starter-app)
 - [Frame Lifecycle](#frame-lifecycle)
 - [Containers & Layout](#containers--layout)
-- [Styling Reference (`uitx:style()`)](#styling-reference-uitxel)
+- [Styling Reference (`uitx:style()`)](#styling-reference-uitxstyle--uitxid)
+- [Unitless Stylesheets (`.tcss`)](#unitless-stylesheets-tcss)
 - [Widgets Reference](#widgets-reference)
 - [Keyboard Shortcuts (`text_input`)](#keyboard-shortcuts-text_input)
 - [Interaction Helpers](#interaction-helpers)
@@ -94,6 +95,7 @@ my_app/
 `src/main.tox`:
 
 ```tox
+import std:time
 import @toxlibs::wintx
 import @toxlibs::drwtx
 import @toxlibs::uitx
@@ -201,9 +203,16 @@ pub fun main()
     win:show()
 
     let ev Event = Event(EVENT_NONE, KEY_UNKNOWN, 0, MOUSE_NONE, 0.0, 0.0, 0.0, 0.0)
+    let last_input_ms int64 = time:now_ms()
 
     while win:is_open() do
+        let frame_t0 int64 = time:now_ms()
+        let got_event bool = false
+
         while win:next_event(mut ev) do
+            got_event = true
+            last_input_ms = frame_t0
+
             let u Ui = st.ui
             u:event(&ev)
             let typing bool = u:has_focus()
@@ -232,6 +241,18 @@ pub fun main()
         end
 
         render_frame(mut st)
+
+        /* Cap to ~60 Hz while active; slow to ~20 Hz when idle to save power */
+        let target_ms int64 = 16
+        if !got_event &&
+              frame_t0 - last_input_ms > 500 then
+            target_ms = 50
+        end
+
+        let elapsed int64 = time:now_ms() - frame_t0
+        if elapsed < target_ms then
+            time:sleep_ms(target_ms - elapsed)
+        end
     end
 
     let dr Renderer = st.r
@@ -277,7 +298,7 @@ Every container opened with `col`, `row`, or `scroll` **must** be closed with `u
 
 ## Styling Reference (`uitx:style()` / `uitx:id()`)
 
-`uitx:style()` (alias of `uitx:style()`) creates a pure value `Style` struct. You can also start with `uitx:id("play_btn")` to pre-tag an interactive/selector ID:
+`uitx:style()` creates a pure value `Style` struct. You can also start with `uitx:id("play_btn")` or `uitx:class("card")` to attach stylesheet selectors:
 
 ```tox
 ui:div(
@@ -346,6 +367,77 @@ ui:end_el()
 | `:key(id string)` | Assigns a stable string ID to a container so it supports `:bg_hover(...)`, `:bg_active(...)`, `:border_hover(...)`, `ui:hovered(id)`, and `ui:clicked(id)`. |
 
 > **Colors:** Use `drwtx` helpers — `drwtx:color_rgb(r, g, b)`, `drwtx:color_rgba(r, g, b, a)` (`r,g,b` in `0..255`, `a` in `0.0..1.0`), `drwtx:hex("#1DB954")`, `drwtx:hexa("#1DB954", 0.5)`, `drwtx:color_white()`, `drwtx:color_transparent()`.
+
+---
+
+## Unitless Stylesheets (`.tcss`)
+
+`uitx` supports external **unitless `.tcss` stylesheets** (no `px` or `pt` suffixes — numbers match your `.tox` layout values directly).
+
+### Loading stylesheets
+
+Call `ui:load_css(path)` once at startup (works both from disk and inside bundled `.app` `Contents/Resources/` via `drwtx:resolve_resource`):
+
+```tox
+let ui Ui = uitx:new()
+ui:load_css("assets/app.tcss")
+```
+
+In debug (`-dev`) builds, `uitx` **automatically live-reloads** all loaded `.tcss` files (including `@import`s) every `250ms` by swapping `ui.sheet` in place — zero restart, zero flicker, and all app state stays intact. In release builds it is completely disabled (zero overhead). Override manually anytime with `ui:set_css_hot_reload(true/false)`.
+
+Split styles across multiple files with recursive `@import`:
+
+```css
+/* assets/app.tcss */
+@import "sidebar.tcss";
+@import "content.tcss";
+@import "player.tcss";
+
+.pill {
+    height: 26;
+    padding: 0 10;
+    border-radius: 13;
+    background: rgba(255, 255, 255, 0.08);
+    align-items: center;
+}
+
+.pill:hover {
+    background: rgba(255, 255, 255, 0.18);
+}
+
+.pill-active {
+    background: white;
+}
+```
+
+### Automatic File Scoping (CSS Modules style)
+
+Every imported `.tcss` file is automatically scoped by its **filename stem** (so `.panel` in `sidebar.tcss` and `.panel` in `content.tcss` never collide):
+
+```tox
+ui:col(uitx:class("sidebar:panel"):h(height))        /* matches .panel in sidebar.tcss */
+ui:col(uitx:class("content:panel"):w(width):h(h))    /* matches .panel in content.tcss */
+ui:row(uitx:class("pill pill-active"))               /* matches multiple unscoped classes */
+ui:row(uitx:id("play_btn"):cls("icon-btn"))          /* #id + .class + inline overrides */
+```
+
+### Cascade Order
+
+1. Earlier `@import` files → later files
+2. `.class` / `scope:class` (left-to-right for space-separated classes)
+3. `#id`
+4. `:hover` / `:active` pseudo-states
+5. **Inline `uitx:style():...` overrides always win** (tracked via `set_flags` bitmask)
+
+### Supported Properties (all unitless)
+
+- **Sizing:** `width`, `height`, `min-width`, `max-width`, `min-height`, `max-height`
+- **Spacing:** `padding`, `padding-{top,right,bottom,left}`, `margin`, `margin-{top,right,bottom,left}`, `gap`, `flex-grow` / `grow`
+- **Layout:** `flex-direction` (`row` / `column` / `col`), `flex-wrap`, `align-items`, `justify-content`
+- **Scrolling & Clip:** `overflow` (`hidden` / `auto` / `scroll`), `overflow-x`, `overflow-y`, `scrollbar-width`, `scrollbar-color`
+- **Visuals:** `background` / `background-color` (solid colors or `linear-gradient(...)`), `border-radius`, `opacity`, `border`, `border-{top,right,bottom,left}`, `border-color`, `box-shadow`
+- **Colors:** `#RRGGBB`, `rgb(...)`, `rgba(...)`, `transparent`, `none`, `white`, `black`
+- **States:** `:hover`, `:active`
 
 ---
 
@@ -477,5 +569,6 @@ Your UI function runs every frame (60–120 Hz on ProMotion displays). Keep it z
 - **Cache dynamic formatted strings** — for example, only recompute `state:fmt_time(st.progress)` when `(st.progress as int64)` changes once per second.
 - **Load images and procedural icons once at startup** — pass `&tex` into `ui:image(...)` every frame.
 - **Use `ui:label_ellipsis(...)`** for variable-length titles — `uitx` caches truncated results automatically.
+- **Cap your main loop (60 Hz + idle sleep)** — an uncapped `while win:is_open()` busy-loop will spin CPU/GPU at 100% and pull 30–50W. Sleep the remaining frame budget (`16ms` active, `50ms` idle when paused with no input) to stay around **1–3W**.
 
 ---

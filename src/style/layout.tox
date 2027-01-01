@@ -2,34 +2,42 @@ import style:style
 
 /*
  * Sizing, spacing, flex alignment, and positioning setters for Style.
+ * Each setter records its override bit in s.set_flags so inline styles always
+ * take precedence over .tcss rules.
  */
 pub fun w(s Style, val float) Style
     s.w = val
+    s.set_flags = style:mark_flag(s.set_flags, 1)
     return s
 end
 
 pub fun h(s Style, val float) Style
     s.h = val
+    s.set_flags = style:mark_flag(s.set_flags, 2)
     return s
 end
 
 pub fun min_w(s Style, val float) Style
     s.min_w = val
+    s.set_flags = style:mark_flag(s.set_flags, 4)
     return s
 end
 
 pub fun max_w(s Style, val float) Style
     s.max_w = val
+    s.set_flags = style:mark_flag(s.set_flags, 8)
     return s
 end
 
 pub fun min_h(s Style, val float) Style
     s.min_h = val
+    s.set_flags = style:mark_flag(s.set_flags, 16)
     return s
 end
 
 pub fun max_h(s Style, val float) Style
     s.max_h = val
+    s.set_flags = style:mark_flag(s.set_flags, 32)
     return s
 end
 
@@ -38,6 +46,10 @@ pub fun pad(s Style, val float) Style
     s.pad_r = val
     s.pad_b = val
     s.pad_l = val
+    s.set_flags = style:mark_flag(s.set_flags, 64)
+    s.set_flags = style:mark_flag(s.set_flags, 128)
+    s.set_flags = style:mark_flag(s.set_flags, 256)
+    s.set_flags = style:mark_flag(s.set_flags, 512)
     return s
 end
 
@@ -46,6 +58,10 @@ pub fun pad_xy(s Style, px float, py float) Style
     s.pad_b = py
     s.pad_l = px
     s.pad_r = px
+    s.set_flags = style:mark_flag(s.set_flags, 64)
+    s.set_flags = style:mark_flag(s.set_flags, 128)
+    s.set_flags = style:mark_flag(s.set_flags, 256)
+    s.set_flags = style:mark_flag(s.set_flags, 512)
     return s
 end
 
@@ -54,6 +70,10 @@ pub fun pad_trbl(s Style, top float, right float, bottom float, left float) Styl
     s.pad_r = right
     s.pad_b = bottom
     s.pad_l = left
+    s.set_flags = style:mark_flag(s.set_flags, 64)
+    s.set_flags = style:mark_flag(s.set_flags, 128)
+    s.set_flags = style:mark_flag(s.set_flags, 256)
+    s.set_flags = style:mark_flag(s.set_flags, 512)
     return s
 end
 
@@ -62,6 +82,10 @@ pub fun margin(s Style, val float) Style
     s.mar_r = val
     s.mar_b = val
     s.mar_l = val
+    s.set_flags = style:mark_flag(s.set_flags, 1024)
+    s.set_flags = style:mark_flag(s.set_flags, 2048)
+    s.set_flags = style:mark_flag(s.set_flags, 4096)
+    s.set_flags = style:mark_flag(s.set_flags, 8192)
     return s
 end
 
@@ -70,6 +94,10 @@ pub fun margin_xy(s Style, mx float, my float) Style
     s.mar_b = my
     s.mar_l = mx
     s.mar_r = mx
+    s.set_flags = style:mark_flag(s.set_flags, 1024)
+    s.set_flags = style:mark_flag(s.set_flags, 2048)
+    s.set_flags = style:mark_flag(s.set_flags, 4096)
+    s.set_flags = style:mark_flag(s.set_flags, 8192)
     return s
 end
 
@@ -78,72 +106,90 @@ pub fun margin_trbl(s Style, top float, right float, bottom float, left float) S
     s.mar_r = right
     s.mar_b = bottom
     s.mar_l = left
+    s.set_flags = style:mark_flag(s.set_flags, 1024)
+    s.set_flags = style:mark_flag(s.set_flags, 2048)
+    s.set_flags = style:mark_flag(s.set_flags, 4096)
+    s.set_flags = style:mark_flag(s.set_flags, 8192)
     return s
 end
 
 pub fun gap(s Style, val float) Style
     s.gap = val
+    s.set_flags = style:mark_flag(s.set_flags, 16384)
     return s
 end
 
 pub fun grow(s Style, weight float) Style
     s.grow = weight
+    s.set_flags = style:mark_flag(s.set_flags, 32768)
     return s
 end
 
 pub fun align_start(s Style) Style
     s.align_x = 0
+    s.set_flags = style:mark_flag(s.set_flags, 131072)
     return s
 end
 
 pub fun align_center(s Style) Style
     s.align_x = 1
+    s.set_flags = style:mark_flag(s.set_flags, 131072)
     return s
 end
 
 pub fun align_end(s Style) Style
     s.align_x = 2
+    s.set_flags = style:mark_flag(s.set_flags, 131072)
     return s
 end
 
 pub fun align_stretch(s Style) Style
     s.align_x = 3
+    s.set_flags = style:mark_flag(s.set_flags, 131072)
     return s
 end
 
 pub fun justify_start(s Style) Style
     s.justify = 0
+    s.set_flags = style:mark_flag(s.set_flags, 262144)
     return s
 end
 
 pub fun justify_center(s Style) Style
     s.justify = 1
+    s.set_flags = style:mark_flag(s.set_flags, 262144)
     return s
 end
 
 pub fun justify_between(s Style) Style
     s.justify = 2
+    s.set_flags = style:mark_flag(s.set_flags, 262144)
     return s
 end
 
 pub fun justify_end(s Style) Style
     s.justify = 3
+    s.set_flags = style:mark_flag(s.set_flags, 262144)
     return s
 end
 
 pub fun justify_around(s Style) Style
     s.justify = 4
+    s.set_flags = style:mark_flag(s.set_flags, 262144)
     return s
 end
 
 pub fun justify_evenly(s Style) Style
     s.justify = 5
+    s.set_flags = style:mark_flag(s.set_flags, 262144)
     return s
 end
 
 pub fun middle(s Style) Style
     s.align_x = 1
     s.justify = 1
+    s.set_flags = style:mark_flag(s.set_flags, 131072)
+    s.set_flags = style:mark_flag(s.set_flags, 262144)
     return s
 end
 
@@ -151,21 +197,25 @@ pub fun absolute(s Style, ax float, ay float) Style
     s.is_abs = true
     s.abs_x = ax
     s.abs_y = ay
+    s.set_flags = style:mark_flag(s.set_flags, 524288)
     return s
 end
 
 pub fun flex_row(s Style) Style
     s.is_row = true
+    s.set_flags = style:mark_flag(s.set_flags, 65536)
     return s
 end
 
 pub fun flex_col(s Style) Style
     s.is_row = false
+    s.set_flags = style:mark_flag(s.set_flags, 65536)
     return s
 end
 
 pub fun flex_wrap(s Style) Style
     s.wrap = true
+    s.set_flags = style:mark_flag(s.set_flags, 1048576)
     return s
 end
 
